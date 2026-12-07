@@ -9,6 +9,7 @@ import { fetchSabEldoradoPrices } from "./sab-values.mjs";
 import { GAMES, gameItems, post, SITE, fmt, valueField } from "./deals.mjs";
 import { getSellerTrust } from "./sellers.mjs";
 import { notifyPhones } from "./push.mjs";
+import { loadWarm, saveWarm } from "./warm-store.mjs";
 import { fetchBbItemListings } from "./bb-values.mjs";
 import { readRow as readStateRow, writeMm2Row, supabaseConfig, lowPriority, eldoradoStrained } from "./mm2-values.mjs";
 
@@ -213,8 +214,18 @@ export function sniperStatus() {
 // it's active it owns half the items; if it goes quiet for 90 s the server takes them all back.
 let boosterSeenAt = 0, boosterChecks = 0;
 let marketsScanRequested = false;
+// The owner can switch off the booster's GameBoost / Itemku scan (a hidden Chrome that opens many
+// pages to read every listing) from the Status page. Saved, so it survives restarts.
+let browserScanOn = true;
+loadWarm("booster_settings", 3650 * 864e5).then((s) => { if (typeof s?.browserScan === "boolean") browserScanOn = s.browserScan; }).catch(() => {});
+export function setBrowserScan(on) {
+  browserScanOn = !!on;
+  if (!browserScanOn) marketsScanRequested = false;
+  saveWarm("booster_settings", { browserScan: browserScanOn }, 0);
+  return browserScanOn;
+}
 // "Refresh now": ask the booster to re-read GameBoost / Itemku right away
-export function requestMarketsScan() { marketsScanRequested = true; return boosterActive(); }
+export function requestMarketsScan() { marketsScanRequested = browserScanOn; return boosterActive() && browserScanOn; }
 const boosterActive = () => Date.now() - boosterSeenAt < 90 * 1000;
 function boosterOwns(id) {
   if (id.startsWith("Blade Ball|")) return false; // matching needs the server's Blade Ball item list
@@ -231,7 +242,7 @@ export function boosterWork(max = 40) {
     .sort((a, b) => a.sc.nextAt - b.sc.nextAt).slice(0, max);
   for (const { j, sc } of jobs) { sc.boosterAt = now; out.push({ game: j.game, item: j.item }); }
   const scanMarkets = marketsScanRequested; marketsScanRequested = false;
-  return { items: out, mm2LeavesAt, full: pendingFull && !pendingFull.takenAt ? pendingFull.game : null, scanMarkets };
+  return { items: out, mm2LeavesAt, full: pendingFull && !pendingFull.takenAt ? pendingFull.game : null, scanMarkets: scanMarkets && browserScanOn, browserScan: browserScanOn };
 }
 export async function boosterResults(results) {
   boosterSeenAt = Date.now();
@@ -248,7 +259,7 @@ export async function boosterResults(results) {
   }
   return { ok: true, processed: n };
 }
-export const boosterStatus = () => ({ active: boosterActive(), lastSeen: boosterSeenAt ? new Date(boosterSeenAt).toISOString() : null, checks: boosterChecks });
+export const boosterStatus = () => ({ active: boosterActive(), lastSeen: boosterSeenAt ? new Date(boosterSeenAt).toISOString() : null, checks: boosterChecks, browserScan: browserScanOn });
 
 // ---------- Undercut speed ----------
 // An undercut = the cheapest listing is replaced by a cheaper one from someone else. Counted per

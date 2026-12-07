@@ -7,7 +7,7 @@ import { handleBbRequest, startBbTracker } from "./bb-values.mjs";
 import { handleAmRequest, startAmTracker } from "./am-values.mjs";
 import { handleSabRequest, startSabTracker } from "./sab-values.mjs";
 import { requestRefresh, requestSelectedRefresh, startAutoUpdates, updaterStatus } from "./updater.mjs";
-import { sniperStatus, boosterWork, boosterResults, boosterTakeFull, boosterFinishFull, sampleItem, requestMarketsScan, resetSniperLists } from "./sniper.mjs";
+import { sniperStatus, boosterWork, boosterResults, boosterTakeFull, boosterFinishFull, sampleItem, requestMarketsScan, resetSniperLists, setBrowserScan, boosterStatus } from "./sniper.mjs";
 import { clearLibraryCache, eldoradoBudget } from "./mm2-values.mjs";
 import { isOwner, warmItems } from "./tools.mjs";
 import { startHealthAlerts } from "./health.mjs";
@@ -143,6 +143,11 @@ const server = http.createServer(async (req, res) => {
     if (parsedUrl.pathname.startsWith("/api/booster/")) {
       if (!isOwner(req)) return sendJson(res, 401, { error: "Wrong or missing owner key." });
       if (parsedUrl.pathname === "/api/booster/work") return sendJson(res, 200, boosterWork(Number(parsedUrl.searchParams.get("max")) || 40));
+      // on/off switch for the booster's browser scan of GameBoost / Itemku (Status page)
+      if (parsedUrl.pathname === "/api/booster/browser-scan") {
+        if (req.method === "POST") return sendJson(res, 200, { browserScan: setBrowserScan(parsedUrl.searchParams.get("on") === "1") });
+        return sendJson(res, 200, { browserScan: boosterStatus().browserScan });
+      }
       if (parsedUrl.pathname === "/api/booster/full" && req.method === "GET") return sendJson(res, 200, boosterTakeFull() || { game: null });
       let body = ""; for await (const c of req) { body += c; if (body.length > 30e6) break; }
       if (parsedUrl.pathname === "/api/booster/currency") { let b = {}; try { b = JSON.parse(body); } catch { /* bad body */ } return sendJson(res, 200, await receiveCurrency(b.markets)); }

@@ -11,6 +11,7 @@ import { scrapeMm2Values } from "./mm2-values.mjs";
 
 // GameBoost + Itemku in a hidden Chrome every 30 minutes (they block plain requests).
 const MARKETS_EVERY_MS = Number(process.env.BOOSTER_MARKETS_MIN || 30) * 60 * 1000;
+let scanOffSaid = false;
 let marketsRunning = false, marketsAt = Date.now() - MARKETS_EVERY_MS + 2 * 60 * 1000; // first run ~2 min after start
 async function runMarkets() {
   marketsRunning = true; marketsAt = Date.now();
@@ -84,7 +85,9 @@ for (;;) {
   try { work = await api(`/api/booster/work?max=${PARALLEL * 6}`); }
   catch (e) { console.log(`Can't reach the site (${e.message}) - retrying in 15 s.`); await sleep(15000); continue; }
   if (work.full && !fullRunning) runFull();
-  if (!marketsRunning && (work.scanMarkets || Date.now() - marketsAt > MARKETS_EVERY_MS)) runMarkets(); // scanMarkets: "Refresh now" on the site
+  // browserScan: the on/off switch on the site's Status page (off = no Chrome pages at all)
+  if (work.browserScan === false) { if (!scanOffSaid) console.log("\nGameBoost / Itemku scan is switched off on the site (Status page)."); scanOffSaid = true; }
+  else if (!marketsRunning && (work.scanMarkets || Date.now() - marketsAt > MARKETS_EVERY_MS)) { scanOffSaid = false; runMarkets(); } // scanMarkets: "Refresh now" on the site
   if (!work.items?.length) { await sleep(3000); continue; }
 
   const queue = [...work.items], results = [];

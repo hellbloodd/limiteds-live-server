@@ -34,6 +34,8 @@
   .log { padding:12px 16px; font:500 12px/1.7 "JetBrains Mono", monospace; color:#c7cbe6; max-height:320px; overflow:auto; }
   .legend-s { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-top:4px; }
   .legend-s span { display:flex; align-items:center; gap:6px; }
+  .scan { margin-top:6px; }
+  .scan button { margin-left:6px; font:600 12px "Manrope", sans-serif; padding:5px 12px; border-radius:999px; cursor:pointer; background:rgba(139,92,246,.25); border:1px solid rgba(139,92,246,.6); color:#fff; }
 </style>
 <link rel="stylesheet" href="/glass.css">
 </head>
@@ -61,6 +63,16 @@ const worst = (ls) => (ls.includes("r") ? "r" : ls.includes("y") ? "y" : "g");
 const card = (l, title, t, body) => `<div class="card lt"><div class="h"><i class="dot ${l}"></i>${esc(title)}<span class="age">${t === null ? "" : ago(t)}</span></div>${body || ""}</div>`;
 const GAMES = ["MM2", "Blade Ball", "Adopt Me", "Steal a Brainrot"];
 const SOURCE = { "MM2": "supremevalues.com", "Blade Ball": "bbvalues.uk", "Adopt Me": "adoptmevalues.app", "Steal a Brainrot": "sabrvalues.com" };
+
+const ownerKey = (() => { try { return localStorage.getItem("ownerKey") || ""; } catch { return ""; } })();
+// Status page: switch the booster's browser scan on/off (owner only)
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("#scan-toggle"); if (!b) return;
+  b.disabled = true; b.textContent = "Saving…";
+  const r = await fetch(`/api/booster/browser-scan?on=${b.dataset.on}`, { method: "POST", headers: { "x-owner-key": ownerKey } }).catch(() => null);
+  if (!r?.ok) { b.textContent = r?.status === 401 ? "Wrong owner key" : "Failed — try again"; b.disabled = false; return; }
+  load();
+});
 
 async function load() {
   const [s, cur] = await Promise.all([
@@ -105,7 +117,9 @@ async function load() {
   const sniper = card(snl, "Sniper", sn.lastCheckAt || null, `<div class="m">${(sn.hotItems || 0).toLocaleString()} items watched · ${Math.round(sn.checksPerMin || 0)} checks/min · ${sn.parallel || 0} at once${sn.results ? ` · ${sn.results.alerts} snipes sent, ${sn.results.goneWithinHour} bought by someone within an hour` : ""}</div>`);
   const b = sn.booster || {};
   const bl = add(b.active ? light(b.lastSeen, 5 * MIN, 30 * MIN) : "r");
-  const booster = card(bl, "PC booster", b.lastSeen || null, `<div class="m">${b.active ? `Connected · ${(b.checks || 0).toLocaleString()} checks done` : "Not connected — the PC is off or the booster isn't running. Blade Ball values and some marketplace prices wait for it."}</div>`);
+  const scanOn = b.browserScan !== false;
+  const scanCtl = `<div class="m scan">Browser scan (GameBoost / Itemku in Chrome): <b class="${scanOn ? "up" : "down"}">${scanOn ? "on" : "off"}</b>${ownerKey ? ` <button type="button" id="scan-toggle" data-on="${scanOn ? 0 : 1}">${scanOn ? "Turn off" : "Turn on"}</button>` : ` <span class="dim">(unlock with the owner key to change)</span>`}</div>`;
+  const booster = card(bl, "PC booster", b.lastSeen || null, `<div class="m">${b.active ? `Connected · ${(b.checks || 0).toLocaleString()} checks done` : "Not connected — the PC is off or the booster isn't running. Blade Ball values and some marketplace prices wait for it."}</div>${scanCtl}`);
 
   const overall = worst(all);
   const bad = all.filter((l) => l === "r").length, late = all.filter((l) => l === "y").length;
