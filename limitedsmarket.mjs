@@ -20,6 +20,31 @@ const getJson = async (path) => {
   return r.json();
 };
 
+// live RAP (recent average price) of every Roblox limited: Rolimons, or RoUtility if Rolimons fails.
+// LimitedsMarket's "Value/RAP" is the Rolimons *value*, which can be far above what it actually sells for.
+let rapCache = { at: 0, map: {}, source: null };
+async function fetchRap() {
+  if (Date.now() - rapCache.at < 10 * 60 * 1000 && Object.keys(rapCache.map).length) return rapCache;
+  try {
+    const r = await fetch("https://api.rolimons.com/items/v2/itemdetails", { headers: UA, signal: AbortSignal.timeout(30000) });
+    const j = r.ok ? await r.json() : null;
+    if (!j?.success || !j.items) throw new Error(`rolimons ${r.status}`);
+    const map = {};
+    for (const [id, a] of Object.entries(j.items)) if (a[2] > 0) map[id] = a[2]; // [name, acronym, rap, value, ...]
+    if (Object.keys(map).length < 500) throw new Error("rolimons: too few items");
+    rapCache = { at: Date.now(), map, source: "Rolimons" };
+  } catch (e) {
+    console.warn(`RAP from Rolimons failed (${e.message}), trying RoUtility`);
+    const r = await fetch("https://routility.io/api/public/items", { headers: UA, signal: AbortSignal.timeout(60000) });
+    if (!r.ok) throw new Error(`routility ${r.status}`);
+    const map = {};
+    for (const it of (await r.json()).items || []) if (it.rap > 0) map[it.id] = it.rap;
+    if (Object.keys(map).length < 500) throw new Error("routility: too few items");
+    rapCache = { at: Date.now(), map, source: "RoUtility" };
+  }
+  return rapCache;
+}
+
 // every limited listed (200 or so), cheapest first
 async function fetchLimiteds() {
   const out = [];
@@ -30,7 +55,7 @@ async function fetchLimiteds() {
       if (l.status !== "active" || !(l.price_usd > 0)) continue;
       out.push({ id: l.id, assetId: l.asset_id, name: l.item_name, category: l.category, image: l.thumbnail_url, value: l.rap || 0, usd: l.price_usd,
         projected: !!l.is_projected, serial: l.serial_number ?? null, verified: !!l.is_verified_seller, bot: !!l.is_bot_owned, seller: l.seller_code || "",
-        at: l.created_at, url: `${SITE}/listing/${l.id}` });
+        at: l.created_at, url: `${SITE}/listing/${l.id}`, rap: null });
     }
   }
   return out;
@@ -87,7 +112,9 @@ export async function refreshLimitedsMarket() {
     fetchItems().catch((e) => { console.warn(`LimitedsMarket items failed: ${e.message}`); return null; }),
     fetchRobux().catch((e) => { console.warn(`LimitedsMarket robux failed: ${e.message}`); return null; }),
   ]);
-  data = { v: 1, at: new Date().toISOString(), limiteds: limiteds || data.limiteds, items: items || data.items, robux: robux || data.robux };
+  const rap = await fetchRap().catch((e) => { console.warn(`Limiteds RAP failed: ${e.message}`); return null; });
+  if (limiteds && rap) for (const l of limiteds) l.rap = rap.map[l.assetId] ?? null;
+  data = { v: 1, at: new Date().toISOString(), limiteds: limiteds || data.limiteds, items: items || data.items, robux: robux || data.robux, rapSource: rap?.source || data.rapSource || null };
   if (robux) putCurrency("LimitedsMarket", "robux", { per1k: robux.per1k, url: robux.url, seller: robux.seller, rating: robux.rating, note: `cheapest of ${robux.offers} sellers (3+ reviews)` });
   if (supabaseConfig()) await writeMm2Row("limitedsmarket", data).catch(() => {});
 }
@@ -100,14 +127,14 @@ function lmPrice(game, name, code = "") {
   return hit ? { usd: hit.usd, offers: hit.offers, url: hit.url } : null;
 }
 
-export const limitedsMarket = () => ({ at: data.at, limiteds: data.limiteds, robux: data.robux });
+export const limitedsMarket = () => ({ at: data.at, limiteds: data.limiteds, robux: data.robux, rapSource: data.rapSource });
 export const limitedsMarketRobux = () => data.robux;
 
 export function startLimitedsMarket() {
   registerMarket("LimitedsMarket", lmPrice);
   (async () => {
     if (supabaseConfig()) { const saved = await readRow("limitedsmarket").catch(() => null); if (saved?.v === 1) data = saved; }
-    if (Date.now() - (Date.parse(data.at) || 0) > EVERY_MS) await refreshLimitedsMarket().catch(() => {});
+    if (!data.rapSource || Date.now() - (Date.parse(data.at) || 0) > EVERY_MS) await refreshLimitedsMarket().catch(() => {});
   })();
   setInterval(() => refreshLimitedsMarket().catch(() => {}), EVERY_MS).unref();
 }
