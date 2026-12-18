@@ -203,7 +203,7 @@
   const NAV = [
     ["Overview", [["/", "🏠", "Home"], ["/favourites", "★", "Favourites"], ["/status", "🟢", "Status"]]],
     ["Values", [["/mm2", "🔪", "MM2", "mm2"], ["/bladeball", "⚔️", "Blade Ball", "bladeball"], ["/adoptme", "🐉", "Adopt Me", "adoptme"], ["/stealabrainrot", "🧠", "Steal a Brainrot", "stealabrainrot"]]],
-    ["Market", [["/deals", "🔥", "Deals"], ["/compare", "🆚", "Compare"], ["/currency", "💱", "Currency"]]],
+    ["Market", [["/deals", "🔥", "Deals"], ["/compare", "🆚", "Compare"], ["/currency", "💱", "Currency"], ["/limiteds", "🎩", "Limiteds"]]],
     ["Events", [["/seasons", "🎃", "Seasons"], ["/calendar", "📅", "Calendar"]]],
     ["My trading", [["/trade", "⚖️", "Trade calculator"], ["/alerts", "🔔", "Price alerts"], ["/watch", "🏷️", "My listings"], ["/profits", "📒", "Profits"], ["/portfolio", "💼", "Portfolio"]]],
   ];

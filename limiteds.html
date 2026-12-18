@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta property="og:site_name" content="Agony Values"><meta property="og:type" content="website"><meta property="og:title" content="Limiteds · Agony Values"><meta property="og:description" content="Roblox limiteds on LimitedsMarket: which ones pay back more than they cost once sold on Roblox and the Robux sold on Eldorado."><meta property="og:image" content="https://agony-values.onrender.com/icons/icon-512.png"><meta name="twitter:card" content="summary"><meta name="description" content="Roblox limiteds on LimitedsMarket: which ones pay back more than they cost once sold on Roblox and the Robux sold on Eldorado.">
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0b0a14">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><link rel="icon" href="/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Agony Values">
+<script src="/app.js" defer></script>
+<title>Limiteds · Agony Values</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Manrope:wght@500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap">
+<link rel="stylesheet" href="/tools.css">
+<style>
+  :root { --accent:#22c55e; --accent-2:#22d3ee; --accent-soft:#22c55e22; --glow:#22c55e55; }
+  .set { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; padding:14px; margin-bottom:14px; }
+  .set label { display:block; font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; margin-bottom:4px; }
+  .set input, .set select { width:100%; }
+  .set .chk { display:flex; gap:6px; align-items:center; font-size:12px; color:var(--text); text-transform:none; letter-spacing:0; cursor:pointer; margin-top:22px; }
+  .set .chk input { width:auto; padding:0; }
+  .rate-box { padding:12px 14px; margin-bottom:14px; font-size:13px; line-height:1.55; }
+  .rate-box b { font-family:"JetBrains Mono", monospace; }
+  .tbl { --cols:minmax(190px,2fr) 90px 90px 80px 110px minmax(150px,1.3fr) 96px; }
+  .item { display:flex; gap:10px; align-items:center; min-width:0; }
+  .item img { width:44px; height:44px; object-fit:contain; border-radius:10px; background:rgba(255,255,255,.05); flex:none; }
+  .item .nm { font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .badge { display:inline-block; font-size:10px; font-weight:700; padding:1px 6px; border-radius:999px; margin:2px 4px 0 0; background:rgba(255,255,255,.07); color:var(--muted); }
+  .badge.warn { background:#f5b40022; color:#fbbf24; }
+  .badge.ok { background:#22c55e22; color:#6ee7b7; }
+  .profit { font:800 15px "JetBrains Mono", monospace; }
+  .how { font-size:11px; color:var(--muted); line-height:1.45; }
+  .buy { display:inline-block; text-align:center; padding:6px 10px; border-radius:999px; background:var(--accent); color:#04210f; font-weight:800; font-size:12px; text-decoration:none; }
+  .ctl { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 12px; }
+  .ctl input[type=search] { width:180px; }
+  .ctl label { display:flex; gap:6px; align-items:center; font-size:12px; cursor:pointer; }
+  .ctl label input { width:auto; padding:0; }
+  @media (max-width:900px) {
+    .tbl .row { grid-template-columns:1fr 1fr; }
+    .tbl .row .item, .tbl .row .how-cell { grid-column:1 / -1; }
+    .tbl .row .buy { grid-column:1 / -1; display:block; padding:10px; font-size:13px; }
+  }
+  .foot { color:var(--muted); font-size:12px; margin-top:8px; line-height:1.55; }
+</style>
+<link rel="stylesheet" href="/glass.css">
+</head>
+<body>
+<div class="bg-grid" aria-hidden="true"></div>
+<header><div class="wrap top"><a class="brand" href="/"><div class="brand-mark">A</div><div class="brand-text">Agony <span class="dim">Values</span></div></a></div></header>
+<div class="wrap">
+  <section class="hero">
+    <div>
+      <h1>Limiteds</h1>
+      <p class="dim">Roblox limiteds for sale on <a href="https://limitedsmarket.com/market" target="_blank" rel="noopener">LimitedsMarket</a>. Each one is checked the way you'd cash it out: buy it, sell it on Roblox at its value, pay Roblox's tax, then sell the Robux on Eldorado. Green = you get back more dollars than you paid.</p>
+    </div>
+  </section>
+
+  <section class="card set" id="set">
+    <div><label for="tax">Roblox tax %</label><input id="tax" type="number" min="0" max="100" step="1"></div>
+    <div><label for="bonus">Gamepass bonus %</label><input id="bonus" type="number" min="0" max="100" step="1" title="Selling Robux as gamepasses: how many more Robux you can sell than you hold"></div>
+    <div><label for="sellAt">Sell the limited at % of value</label><input id="sellAt" type="number" min="1" max="200" step="1" title="100 = exactly its Value/RAP; lower if you'd undercut to sell fast"></div>
+    <div><label for="src">Robux price</label><select id="src"><option value="lowest">Cheapest on Currency page</option><option value="Eldorado">Eldorado's recommended</option><option value="custom">Custom</option></select></div>
+    <div id="customBox" hidden><label for="custom">Custom $ per 1,000 R$</label><input id="custom" type="number" min="0" step="0.01"></div>
+    <div><label for="fee">Eldorado seller fee %</label><input id="fee" type="number" min="0" max="50" step="0.5"></div>
+  </section>
+  <div class="card rate-box" id="rate">Loading Robux prices…</div>
+
+  <div class="ctl">
+    <input id="q" type="search" placeholder="Search limiteds…">
+    <select id="sort"><option value="profit">Most profit</option><option value="roi">Best return %</option><option value="rate">Lowest $ per 1k value</option><option value="cheap">Cheapest</option></select>
+    <label><input type="checkbox" id="onlyProfit"> only profitable</label>
+    <label><input type="checkbox" id="hideProjected"> hide projected values</label>
+  </div>
+  <div class="tbl" id="list"><div class="head"><span>Limited</span><span class="num">Price</span><span class="num">Value</span><span class="num">$/1k</span><span class="num">Profit</span><span>How it pays</span><span></span></div><div id="rows"><div class="empty">Loading…</div></div></div>
+
+  <p class="foot"><b>How profit is worked out:</b> Value × sell % = Robux you sell the limited for on Roblox → minus Roblox's tax → plus the gamepass bonus (selling Robux as gamepasses lets you sell more than you hold) → × the Robux price per 1,000 on Eldorado → minus the seller fee → minus what you paid.
+    "Value" is LimitedsMarket's Value/RAP (Rolimons value when the item has one, otherwise its RAP). A <b>projected</b> item's value is inflated and may not be what it really sells for — check its sales on Rolimons before buying.
+    Selling on Roblox at full value can take time; lower "sell at %" to see what's left if you undercut. Listings refresh every 15 minutes.</p>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = (n) => (n == null ? "—" : `${n < 0 ? "−" : ""}$${Math.abs(n).toFixed(2)}`);
+const num = (n) => Math.round(n).toLocaleString();
+const DEF = { tax: 30, bonus: 20, sellAt: 100, src: "lowest", custom: 3.5, fee: 0, q: "", sort: "profit", onlyProfit: false, hideProjected: false };
+const st = (() => { try { return { ...DEF, ...JSON.parse(localStorage.getItem("limitedsCalc") || "{}"), q: "" }; } catch { return { ...DEF }; } })();
+const save = () => { try { localStorage.setItem("limitedsCalc", JSON.stringify(st)); } catch { /* private mode */ } };
+let lm = null, robux = [];
+
+for (const k of ["tax", "bonus", "sellAt", "custom", "fee"]) { $(k).value = st[k]; $(k).addEventListener("input", () => { st[k] = Number($(k).value) || 0; save(); render(); }); }
+$("src").value = st.src; $("src").addEventListener("change", () => { st.src = $("src").value; save(); render(); });
+$("sort").value = st.sort; $("sort").addEventListener("change", () => { st.sort = $("sort").value; save(); render(); });
+for (const k of ["onlyProfit", "hideProjected"]) { $(k).checked = st[k]; $(k).addEventListener("change", () => { st[k] = $(k).checked; save(); render(); }); }
+$("q").addEventListener("input", () => { st.q = $("q").value; render(); });
+
+// $ per 1,000 Robux you'd sell at, and where that figure comes from
+function robuxPrice() {
+  if (st.src === "custom") return { per1k: st.custom, from: "your custom price" };
+  const r = st.src === "Eldorado" ? robux.find((x) => x.market === "Eldorado") : robux[0];
+  return r ? { per1k: r.per1k, from: `${r.market}${st.src === "lowest" ? " (cheapest on the Currency page)" : ""}`, url: r.url } : { per1k: null, from: "no Robux price yet" };
+}
+function calc(l, per1k) {
+  const sold = l.value * st.sellAt / 100;                 // Robux you sell the limited for
+  const kept = sold * (1 - st.tax / 100);                 // after Roblox's tax
+  const robuxOut = kept * (1 + st.bonus / 100);           // sold as gamepasses
+  const usdOut = per1k ? robuxOut / 1000 * per1k * (1 - st.fee / 100) : null;
+  const profit = usdOut == null ? null : usdOut - l.usd;
+  return { sold, kept, robuxOut, usdOut, profit, roi: profit == null ? null : profit / l.usd * 100, rate: l.value ? l.usd / l.value * 1000 : null };
+}
+function render() {
+  $("customBox").hidden = st.src !== "custom";
+  const rp = robuxPrice();
+  const list = (lm?.limiteds || []).filter((l) => l.value > 0).map((l) => ({ ...l, ...calc(l, rp.per1k) }));
+  const mult = st.sellAt / 100 * (1 - st.tax / 100) * (1 + st.bonus / 100) * (1 - st.fee / 100);
+  $("rate").innerHTML = rp.per1k
+    ? `Selling Robux at <b>$${rp.per1k.toFixed(2)}</b> per 1,000 — ${esc(rp.from)}${rp.url ? ` · <a href="${esc(rp.url)}" target="_blank" rel="noopener">see offers</a>` : ""}.<br>
+       So every 1,000 of value pays back <b>$${(mult * rp.per1k).toFixed(2)}</b>: a limited is worth buying when it costs less than that per 1,000 value (LimitedsMarket's "Rate").`
+    : "No Robux price yet — it appears after the next Currency refresh, or pick Custom.";
+  const q = st.q.trim().toLowerCase();
+  let rows = list.filter((l) => (!q || l.name.toLowerCase().includes(q)) && (!st.onlyProfit || l.profit > 0) && (!st.hideProjected || !l.projected));
+  const key = { profit: (l) => -(l.profit ?? -1e9), roi: (l) => -(l.roi ?? -1e9), rate: (l) => l.rate ?? 1e9, cheap: (l) => l.usd }[st.sort];
+  rows.sort((a, b) => key(a) - key(b));
+  $("rows").innerHTML = rows.slice(0, 300).map((l) => `<div class="row">
+      <div class="item"><img src="${esc(l.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div style="min-width:0">
+        <div class="nm" title="${esc(l.name)}">${esc(l.name)}</div>
+        <div><span class="badge">${esc(l.category || "Limited")}</span>${l.projected ? `<span class="badge warn" title="Rolimons marks this value as projected: inflated, may not sell for it">⚠ projected</span>` : ""}${l.serial != null ? `<span class="badge">#${esc(l.serial)}</span>` : ""}${l.verified ? `<span class="badge ok">verified seller</span>` : ""}</div></div></div>
+      <div class="num tabular" data-label="Price">${money(l.usd)}</div>
+      <div class="num tabular" data-label="Value">${num(l.value)}</div>
+      <div class="num tabular dim" data-label="$/1k value">$${l.rate.toFixed(2)}</div>
+      <div class="num profit ${l.profit > 0 ? "up" : "down"}" data-label="Profit">${l.profit == null ? "—" : `${l.profit > 0 ? "+" : ""}${money(l.profit)}<div class="how">${Math.round(l.roi)}%</div>`}</div>
+      <div class="how how-cell" data-label="How it pays">sell ${num(l.sold)} R$ → ${num(l.kept)} after tax → ${num(l.robuxOut)} R$ sold${l.usdOut != null ? ` → <b>${money(l.usdOut)}</b> back` : ""}</div>
+      <a class="buy" href="${esc(l.url)}" target="_blank" rel="noopener">Buy ${money(l.usd)}</a></div>`).join("")
+    || `<div class="empty">${lm ? "Nothing matches." : "Loading…"}</div>`;
+}
+async function load() {
+  try {
+    const [a, c] = await Promise.all([fetch("/api/limitedsmarket").then((r) => r.json()), fetch("/api/currency").then((r) => r.json())]);
+    lm = a; robux = c?.prices?.robux || [];
+    render();
+  } catch (e) { $("rows").innerHTML = `<div class="empty">Couldn't load listings: ${esc(e.message)}</div>`; }
+}
+load(); setInterval(load, 5 * 60 * 1000);
+</script>
+</body>
+</html>

@@ -2,6 +2,7 @@
 // - Eldorado (server): its recommended offer, never the cheapest-first list (that's where scams sit).
 // - G2G (server): token offers in its Roblox items, cheapest believable one.
 // - U7BUY, GameBoost, Itemku: read by the PC booster's hidden browser (Cloudflare), sent here.
+// - LimitedsMarket (server, limitedsmarket.mjs): its cheapest Robux seller with a few reviews.
 // Robux are compared per 1,000 RECEIVED: gamepass offers that don't cover Roblox's 30% tax deliver 700
 // per 1,000 bought, so their price is divided by 0.7.
 import { readRow, writeMm2Row, supabaseConfig, eldoradoJson } from "./mm2-values.mjs";
@@ -66,6 +67,9 @@ async function g2g() {
   const best = robustMin(prices.map((p) => p.per1k));
   if (best) put("G2G", "tokens", { ...prices.find((p) => p.per1k === best), per1k: best, note: `cheapest believable of ${prices.length} offers` });
 }
+
+// other modules' sellers (LimitedsMarket's Robux)
+export const putCurrency = (market, currency, entry) => put(market, currency, entry);
 
 export async function refreshCurrency() {
   await Promise.all([eldorado().catch((e) => console.warn(`Currency (Eldorado) failed: ${e.message}`)), g2g().catch((e) => console.warn(`Currency (G2G) failed: ${e.message}`))]);
