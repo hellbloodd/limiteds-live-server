@@ -22,25 +22,29 @@ const getJson = async (path) => {
 
 // live RAP (recent average price) of every Roblox limited: Rolimons, or RoUtility if Rolimons fails.
 // LimitedsMarket's "Value/RAP" is the Rolimons *value*, which can be far above what it actually sells for.
-let rapCache = { at: 0, map: {}, source: null };
+// LimitedsMarket lists some faces under their "Head" version's id, which no RAP site knows: those are
+// matched by name instead (only names that belong to a single limited).
+let rapCache = { at: 0, map: {}, names: {}, source: null };
+const nameKey = (n) => String(n || "").trim().toLowerCase();
+function addName(names, name, rap) { const k = nameKey(name); names[k] = k in names ? null : rap; }
 async function fetchRap() {
   if (Date.now() - rapCache.at < 10 * 60 * 1000 && Object.keys(rapCache.map).length) return rapCache;
   try {
     const r = await fetch("https://api.rolimons.com/items/v2/itemdetails", { headers: UA, signal: AbortSignal.timeout(30000) });
     const j = r.ok ? await r.json() : null;
     if (!j?.success || !j.items) throw new Error(`rolimons ${r.status}`);
-    const map = {};
-    for (const [id, a] of Object.entries(j.items)) if (a[2] > 0) map[id] = a[2]; // [name, acronym, rap, value, ...]
+    const map = {}, names = {};
+    for (const [id, a] of Object.entries(j.items)) if (a[2] > 0) { map[id] = a[2]; addName(names, a[0], a[2]); } // [name, acronym, rap, value, ...]
     if (Object.keys(map).length < 500) throw new Error("rolimons: too few items");
-    rapCache = { at: Date.now(), map, source: "Rolimons" };
+    rapCache = { at: Date.now(), map, names, source: "Rolimons" };
   } catch (e) {
     console.warn(`RAP from Rolimons failed (${e.message}), trying RoUtility`);
     const r = await fetch("https://routility.io/api/public/items", { headers: UA, signal: AbortSignal.timeout(60000) });
     if (!r.ok) throw new Error(`routility ${r.status}`);
-    const map = {};
-    for (const it of (await r.json()).items || []) if (it.rap > 0) map[it.id] = it.rap;
+    const map = {}, names = {};
+    for (const it of (await r.json()).items || []) if (it.rap > 0) { map[it.id] = it.rap; addName(names, it.name, it.rap); }
     if (Object.keys(map).length < 500) throw new Error("routility: too few items");
-    rapCache = { at: Date.now(), map, source: "RoUtility" };
+    rapCache = { at: Date.now(), map, names, source: "RoUtility" };
   }
   return rapCache;
 }
@@ -113,7 +117,7 @@ export async function refreshLimitedsMarket() {
     fetchRobux().catch((e) => { console.warn(`LimitedsMarket robux failed: ${e.message}`); return null; }),
   ]);
   const rap = await fetchRap().catch((e) => { console.warn(`Limiteds RAP failed: ${e.message}`); return null; });
-  if (limiteds && rap) for (const l of limiteds) l.rap = rap.map[l.assetId] ?? null;
+  if (limiteds && rap) for (const l of limiteds) l.rap = rap.map[l.assetId] ?? rap.names[nameKey(l.name)] ?? null;
   data = { v: 1, at: new Date().toISOString(), limiteds: limiteds || data.limiteds, items: items || data.items, robux: robux || data.robux, rapSource: rap?.source || data.rapSource || null };
   if (robux) putCurrency("LimitedsMarket", "robux", { per1k: robux.per1k, url: robux.url, seller: robux.seller, rating: robux.rating, note: `cheapest of ${robux.offers} sellers (3+ reviews)` });
   if (supabaseConfig()) await writeMm2Row("limitedsmarket", data).catch(() => {});
