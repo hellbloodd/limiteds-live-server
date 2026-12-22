@@ -476,10 +476,11 @@ let tokenPerUsd = 0;
 const beatsTokens = (i) => tokenPerUsd > 0 && i.valuePerUsd > tokenPerUsd;
 // Token flip: buy the item's value in tokens at the cheapest marketplace, get the item for them, sell it
 // on Eldorado at its cheapest listing minus the seller fee. Only items with 3+ listings (a real market)
-// and no scam/mismatch warning count. (FLIP_FEE: the Eldorado seller fee, set below)
+// and no scam/mismatch warning count, and only items worth $1+ of tokens. (FLIP_FEE: the Eldorado seller fee, set below)
 const tokenFlip = (i) => {
   if (!(tokenPerUsd > 0) || !(i.usd > 0) || !(i.value > 0) || (i.listings || 0) < 3 || i.suspect) return null;
   const cost = i.value / tokenPerUsd, back = i.usd * (1 - FLIP_FEE);
+  if (cost < 1) return null; // items worth a few cents of tokens give silly % returns
   return { cost, back, profit: back - cost, pct: (back - cost) / cost * 100 };
 };
 const isRising = (i) => i.usd > 0 && (dealX[i.key] || 0) >= 1.5
