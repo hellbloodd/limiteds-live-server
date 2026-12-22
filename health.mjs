@@ -1,4 +1,4 @@
-// Failure alerts (Discord only): every 5 minutes, check that each game's values and Eldorado prices
+// Failure alerts (off by default, see send()): every 5 minutes, check that each game's values and Eldorado prices
 // are fresh and that the sniper is still checking. Each problem is posted once when it starts and
 // once when it's fixed - no repeats while it lasts.
 import { post } from "./deals.mjs";
@@ -37,7 +37,10 @@ export function findProblems({ updater, sniper, errors }, STARTED = START_TIME) 
   return out;
 }
 
+// Status problems are no longer posted to Discord (the owner only wants deals/alerts there); they're
+// still shown on the Status page. Set STATUS_DISCORD=1 in Render's Environment to post them again.
 async function send(color, title, description) {
+  if (process.env.STATUS_DISCORD !== "1") return;
   await post({ username: "Agony Values status", embeds: [{ title, description, color, timestamp: new Date().toISOString(),
     footer: { text: "Live status: /api/status" } }] }).catch(() => {});
 }
