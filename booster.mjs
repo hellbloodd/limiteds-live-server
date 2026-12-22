@@ -13,6 +13,14 @@ import { scrapeMm2Values } from "./mm2-values.mjs";
 const MARKETS_EVERY_MS = Number(process.env.BOOSTER_MARKETS_MIN || 30) * 60 * 1000;
 let scanOffSaid = false;
 let marketsRunning = false, marketsAt = Date.now() - MARKETS_EVERY_MS + 2 * 60 * 1000; // first run ~2 min after start
+// Blade Ball tokens + Robux on U7BUY / GameBoost / Itemku: one hidden tab, a few pages. Still runs when
+// the big GameBoost / Itemku scan is switched off, so the Currency page keeps every marketplace.
+let currencyAt = Date.now() - MARKETS_EVERY_MS + 2 * 60 * 1000;
+async function runCurrency() {
+  currencyAt = Date.now();
+  const { scanCurrency } = await import("./browser-markets.mjs");
+  await api("/api/booster/currency", { markets: await scanCurrency((m) => console.log(`  ${m}`)) }).catch((e) => console.log(`  currency failed: ${e.message}`));
+}
 async function runMarkets() {
   marketsRunning = true; marketsAt = Date.now();
   try {
@@ -24,9 +32,7 @@ async function runMarkets() {
 ${new Date().toLocaleTimeString()}  Reading GameBoost and Itemku...`);
     const result = await scanBrowserMarkets(items, (m) => console.log(`  ${m}`));
     for (const [market, games] of Object.entries(result)) if (Object.keys(games).length) await api("/api/booster/market", { market, games });
-    // Blade Ball tokens + Robux on U7BUY / GameBoost / Itemku
-    const { scanCurrency } = await import("./browser-markets.mjs");
-    await api("/api/booster/currency", { markets: await scanCurrency((m) => console.log(`  ${m}`)) }).catch((e) => console.log(`  currency failed: ${e.message}`));
+    await runCurrency(); // Blade Ball tokens + Robux on U7BUY / GameBoost / Itemku
     console.log(`${new Date().toLocaleTimeString()}  GameBoost / Itemku prices sent.`);
   } catch (e) { console.log(`
 GameBoost / Itemku scan failed: ${e.message}`); }
@@ -86,7 +92,10 @@ for (;;) {
   catch (e) { console.log(`Can't reach the site (${e.message}) - retrying in 15 s.`); await sleep(15000); continue; }
   if (work.full && !fullRunning) runFull();
   // browserScan: the on/off switch on the site's Status page (off = no Chrome pages at all)
-  if (work.browserScan === false) { if (!scanOffSaid) console.log("\nGameBoost / Itemku scan is switched off on the site (Status page)."); scanOffSaid = true; }
+  if (work.browserScan === false) {
+    if (!scanOffSaid) console.log("\nGameBoost / Itemku item scan is switched off on the site (Status page) - currency prices are still read."); scanOffSaid = true;
+    if (!marketsRunning && Date.now() - currencyAt > MARKETS_EVERY_MS) { marketsRunning = true; runCurrency().catch((e) => console.log(`  currency failed: ${e.message}`)).finally(() => { marketsRunning = false; }); }
+  }
   else if (!marketsRunning && (work.scanMarkets || Date.now() - marketsAt > MARKETS_EVERY_MS)) { scanOffSaid = false; runMarkets(); } // scanMarkets: "Refresh now" on the site
   if (!work.items?.length) { await sleep(3000); continue; }
 
