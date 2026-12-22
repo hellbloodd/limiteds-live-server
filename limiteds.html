@@ -40,6 +40,15 @@
     .tbl .row .item, .tbl .row .how-cell { grid-column:1 / -1; }
     .tbl .row .buy { grid-column:1 / -1; display:block; padding:10px; font-size:13px; }
   }
+  .alerts { padding:12px 14px; margin-bottom:14px; font-size:13px; }
+  .al-head { margin-bottom:8px; }
+  .al-row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:6px; }
+  .al-row label { display:flex; gap:6px; align-items:center; font-size:12px; color:var(--muted); }
+  .al-row input[type=number] { width:80px; }
+  .al-row input[type=checkbox] { width:auto; padding:0; }
+  .acts { display:flex; flex-direction:column; gap:4px; align-items:stretch; }
+  .log { background:none; border:1px solid rgba(255,255,255,.15); color:var(--muted); border-radius:999px; font-size:11px; padding:3px 8px; cursor:pointer; }
+  .log:hover { color:var(--text); border-color:var(--accent); }
   .foot { color:var(--muted); font-size:12px; margin-top:8px; line-height:1.55; }
 </style>
 <link rel="stylesheet" href="/glass.css">
@@ -58,24 +67,41 @@
   <section class="card set" id="set">
     <div><label for="tax">Roblox tax %</label><input id="tax" type="number" min="0" max="100" step="1"></div>
     <div><label for="bonus">Gamepass bonus %</label><input id="bonus" type="number" min="0" max="100" step="1" title="Selling Robux as gamepasses: how many more Robux you can sell than you hold"></div>
-    <div><label for="sellAt">Sell the limited at % of RAP</label><input id="sellAt" type="number" min="1" max="200" step="1" title="100 = exactly its live RAP; lower if you'd undercut to sell fast"></div>
+    <div><label for="sellAt">Sell at % of "sells for"</label><input id="sellAt" type="number" min="1" max="200" step="1" title="100 = the lower of its RAP and the cheapest copy on sale; lower if you'd undercut to sell fast"></div>
     <div><label for="src">Robux price</label><select id="src"><option value="Eldorado">Eldorado's recommended</option><option value="lowest">Cheapest on Currency page</option><option value="custom">Custom</option></select></div>
     <div id="customBox" hidden><label for="custom">Custom $ per 1,000 R$</label><input id="custom" type="number" min="0" step="0.01"></div>
     <div><label for="fee">Eldorado seller fee %</label><input id="fee" type="number" min="0" max="50" step="0.5"></div>
   </section>
   <div class="card rate-box" id="rate">Loading Robux prices…</div>
 
+  <section class="card alerts" id="alertsBox">
+    <div class="al-head"><b>🔔 Limited alerts</b> <span class="dim" id="alState">— Discord + phone when a new listing pays back enough</span></div>
+    <div id="alLocked" class="al-row"><input id="alKey" type="password" placeholder="Owner key"><button class="btn" id="alUnlock" type="button">Unlock</button><span class="dim" id="alMsg"></span></div>
+    <div id="alApp" hidden>
+      <div class="al-row">
+        <label class="chk"><input type="checkbox" id="alOn"> alerts on</label>
+        <label>min profit % <input id="alMinPct" type="number" min="0" step="1"></label>
+        <label>min profit $ <input id="alMinUsd" type="number" min="0" step="0.5"></label>
+        <label>max price $ <input id="alMaxPrice" type="number" min="1" step="1"></label>
+        <label>min demand <select id="alMinDemand"><option value="any">any</option><option>Low</option><option>Normal</option><option>High</option><option>Very High</option></select></label>
+        <label class="chk"><input type="checkbox" id="alSkipProjected"> skip projected</label>
+      </div>
+      <div class="al-row"><button class="btn" id="alSave" type="button">Save — use the calculator settings above too</button><span class="dim" id="alSaved"></span></div>
+    </div>
+  </section>
+
   <div class="ctl">
     <input id="q" type="search" placeholder="Search limiteds…">
-    <select id="sort"><option value="profit">Most profit</option><option value="roi">Best return %</option><option value="rate">Lowest $ per 1k RAP</option><option value="cheap">Cheapest</option></select>
+    <select id="sort"><option value="profit">Most profit</option><option value="roi">Best return %</option><option value="rate">Lowest $ per 1k Robux</option><option value="cheap">Cheapest</option></select>
     <label><input type="checkbox" id="onlyProfit"> only profitable</label>
     <label><input type="checkbox" id="hideProjected"> hide projected values</label>
   </div>
-  <div class="tbl" id="list"><div class="head"><span>Limited</span><span class="num">Price</span><span class="num">RAP</span><span class="num">$/1k RAP</span><span class="num">Profit</span><span>How it pays</span><span></span></div><div id="rows"><div class="empty">Loading…</div></div></div>
+  <div class="tbl" id="list"><div class="head"><span>Limited</span><span class="num">Price</span><span class="num">Sells for</span><span class="num">$/1k</span><span class="num">Profit</span><span>How it pays</span><span></span></div><div id="rows"><div class="empty">Loading…</div></div></div>
 
-  <p class="foot"><b>How profit is worked out:</b> live RAP × sell % = Robux you sell the limited for on Roblox → minus Roblox's tax → plus the gamepass bonus (selling Robux as gamepasses lets you sell more than you hold) → × the Robux price per 1,000 on Eldorado → minus the seller fee → minus what you paid.
+  <p class="foot"><b>How profit is worked out:</b> "sells for" × sell % = Robux you sell the limited for on Roblox → minus Roblox's tax → plus the gamepass bonus (selling Robux as gamepasses lets you sell more than you hold) → × the Robux price per 1,000 on Eldorado → minus the seller fee → minus what you paid.
+    <b>Sells for</b> is the lower of the item's RAP and the cheapest copy for sale on Roblox right now (from RoUtility) — you can't sell above the cheapest seller.
     <b>RAP</b> is the item's live recent average sale price on Roblox (from Rolimons, or RoUtility if Rolimons is down) — what it actually sells for. LimitedsMarket's "Value/RAP" is the traders' value, often much higher, so it's shown small under the RAP when they differ. A <b>projected</b> item's RAP has been pushed up by a few odd sales — check its sales history before buying.
-    Selling on Roblox at full value can take time; lower "sell at %" to see what's left if you undercut. Listings refresh every 15 minutes.</p>
+    Selling on Roblox at full value can take time; lower "sell at %" to see what's left if you undercut. Listings refresh every 3 minutes. <b>Demand</b> is RoUtility's rating — low-demand limiteds can take days to sell.</p>
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -86,6 +112,10 @@ const DEF = { tax: 30, bonus: 20, sellAt: 100, src: "Eldorado", custom: 3.5, fee
 const st = (() => { try { return { ...DEF, ...JSON.parse(localStorage.getItem("limitedsCalc2") || "{}"), q: "" }; } catch { return { ...DEF }; } })();
 const save = () => { try { localStorage.setItem("limitedsCalc2", JSON.stringify(st)); } catch { /* private mode */ } };
 let lm = null, robux = [];
+let key = ""; try { key = localStorage.getItem("ownerKey") || ""; } catch {}
+let owner = false;
+const api = (path, opts = {}) => fetch(path, { ...opts, headers: { "Content-Type": "application/json", "x-owner-key": key, ...(opts.headers || {}) } })
+  .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), { status: r.status }); return j; });
 
 for (const k of ["tax", "bonus", "sellAt", "custom", "fee"]) { $(k).value = st[k]; $(k).addEventListener("input", () => { st[k] = Number($(k).value) || 0; save(); render(); }); }
 $("src").value = st.src; $("src").addEventListener("change", () => { st.src = $("src").value; save(); render(); });
@@ -100,21 +130,21 @@ function robuxPrice() {
   return r ? { per1k: r.per1k, from: `${r.market}${st.src === "lowest" ? " (cheapest on the Currency page)" : ""}`, url: r.url } : { per1k: null, from: "no Robux price yet" };
 }
 function calc(l, per1k) {
-  const sold = l.rap * st.sellAt / 100;                 // Robux you sell the limited for
+  const sold = l.sell * st.sellAt / 100;                 // Robux you sell the limited for
   const kept = sold * (1 - st.tax / 100);                 // after Roblox's tax
   const robuxOut = kept * (1 + st.bonus / 100);           // sold as gamepasses
   const usdOut = per1k ? robuxOut / 1000 * per1k * (1 - st.fee / 100) : null;
   const profit = usdOut == null ? null : usdOut - l.usd;
-  return { sold, kept, robuxOut, usdOut, profit, roi: profit == null ? null : profit / l.usd * 100, rate: l.rap ? l.usd / l.rap * 1000 : null };
+  return { sold, kept, robuxOut, usdOut, profit, roi: profit == null ? null : profit / l.usd * 100, rate: l.sell ? l.usd / l.sell * 1000 : null };
 }
 function render() {
   $("customBox").hidden = st.src !== "custom";
   const rp = robuxPrice();
-  const list = (lm?.limiteds || []).filter((l) => l.rap > 0).map((l) => ({ ...l, ...calc(l, rp.per1k) }));
+  const list = (lm?.limiteds || []).filter((l) => (l.sell ?? l.rap) > 0).map((l) => ({ ...l, sell: l.sell ?? l.rap })).map((l) => ({ ...l, ...calc(l, rp.per1k) }));
   const mult = st.sellAt / 100 * (1 - st.tax / 100) * (1 + st.bonus / 100) * (1 - st.fee / 100);
   $("rate").innerHTML = rp.per1k
     ? `Selling Robux at <b>$${rp.per1k.toFixed(2)}</b> per 1,000 — ${esc(rp.from)}${rp.url ? ` · <a href="${esc(rp.url)}" target="_blank" rel="noopener">see offers</a>` : ""}.<br>
-       So every 1,000 of RAP pays back <b>$${(mult * rp.per1k).toFixed(2)}</b>: a limited is worth buying when it costs less than that per 1,000 RAP.${lm?.rapSource ? ` RAP from ${esc(lm.rapSource)}.` : ""}`
+       So every 1,000 Robux it sells for pays back <b>$${(mult * rp.per1k).toFixed(2)}</b>: a limited is worth buying when it costs less than that per 1,000 (the $/1k column).${lm?.rapSource ? ` RAP from ${esc(lm.rapSource)}.` : ""}`
     : "No Robux price yet — it appears after the next Currency refresh, or pick Custom.";
   const q = st.q.trim().toLowerCase();
   let rows = list.filter((l) => (!q || l.name.toLowerCase().includes(q)) && (!st.onlyProfit || l.profit > 0) && (!st.hideProjected || !l.projected));
@@ -123,13 +153,13 @@ function render() {
   $("rows").innerHTML = rows.slice(0, 300).map((l) => `<div class="row">
       <div class="item"><img src="${esc(l.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div style="min-width:0">
         <div class="nm" title="${esc(l.name)}">${esc(l.name)}</div>
-        <div><span class="badge">${esc(l.category || "Limited")}</span>${l.projected ? `<span class="badge warn" title="Rolimons marks this item as projected: its RAP was pushed up by unusual sales">⚠ projected</span>` : ""}${l.serial != null ? `<span class="badge">#${esc(l.serial)}</span>` : ""}${l.verified ? `<span class="badge ok">verified seller</span>` : ""}</div></div></div>
+        <div><span class="badge">${esc(l.category || "Limited")}</span>${l.projected ? `<span class="badge warn" title="Rolimons marks this item as projected: its RAP was pushed up by unusual sales">⚠ projected</span>` : ""}${l.serial != null ? `<span class="badge">#${esc(l.serial)}</span>` : ""}${l.demand ? `<span class="badge ${/high|rare/i.test(l.demand) ? "ok" : /low|terrible/i.test(l.demand) ? "warn" : ""}" title="RoUtility demand">${esc(l.demand)} demand</span>` : ""}${l.verified ? `<span class="badge ok">verified seller</span>` : ""}</div></div></div>
       <div class="num tabular" data-label="Price">${money(l.usd)}</div>
-      <div class="num tabular" data-label="RAP">${num(l.rap)}${l.value && Math.abs(l.value / l.rap - 1) > 0.05 ? `<div class="how" title="LimitedsMarket's Value/RAP figure">value ${num(l.value)}</div>` : ""}</div>
-      <div class="num tabular dim" data-label="$/1k RAP">$${l.rate.toFixed(2)}</div>
+      <div class="num tabular" data-label="Sells for">${num(l.sell)}<div class="how">${l.best && l.best < l.rap ? `<span title="Cheapest copy for sale on Roblox now — below the RAP">cheapest copy</span> · RAP ${num(l.rap)}` : "RAP"}${l.value && Math.abs(l.value / l.rap - 1) > 0.05 ? ` · value ${num(l.value)}` : ""}</div></div>
+      <div class="num tabular dim" data-label="$/1k">$${l.rate.toFixed(2)}</div>
       <div class="num profit ${l.profit > 0 ? "up" : "down"}" data-label="Profit">${l.profit == null ? "—" : `${l.profit > 0 ? "+" : ""}${money(l.profit)}<div class="how">${Math.round(l.roi)}%</div>`}</div>
       <div class="how how-cell" data-label="How it pays">sell ${num(l.sold)} R$ → ${num(l.kept)} after tax → ${num(l.robuxOut)} R$ sold${l.usdOut != null ? ` → <b>${money(l.usdOut)}</b> back` : ""}</div>
-      <a class="buy" href="${esc(l.url)}" target="_blank" rel="noopener">Buy ${money(l.usd)}</a></div>`).join("")
+      <div class="acts"><a class="buy" href="${esc(l.url)}" target="_blank" rel="noopener">Buy ${money(l.usd)}</a>${owner ? `<button class="log" type="button" data-log="${esc(l.id)}" title="Add this buy to your Profits page">+ log buy</button>` : ""}</div></div>`).join("")
     || `<div class="empty">${lm ? "Nothing matches." : "Loading…"}</div>`;
 }
 async function load() {
@@ -139,7 +169,35 @@ async function load() {
     render();
   } catch (e) { $("rows").innerHTML = `<div class="empty">Couldn't load listings: ${esc(e.message)}</div>`; }
 }
-load(); setInterval(load, 5 * 60 * 1000);
+// ---- alerts (owner) ----
+const AL = { alOn: "on", alMinPct: "minPct", alMinUsd: "minUsd", alMaxPrice: "maxPrice", alMinDemand: "minDemand", alSkipProjected: "skipProjected" };
+async function loadAlerts() {
+  if (!key) return;
+  try {
+    const { settings: s, alerted } = await api("/api/limited-alerts");
+    owner = true; $("alLocked").hidden = true; $("alApp").hidden = false;
+    for (const [id, k] of Object.entries(AL)) { const el = $(id); if (el.type === "checkbox") el.checked = !!s[k]; else el.value = s[k]; }
+    $("alState").textContent = s.on ? `— on: new listings with ${s.minPct}%+ and $${s.minUsd}+ profit, up to $${s.maxPrice} (${alerted} listings seen)` : "— off";
+    render();
+  } catch (e) { $("alMsg").textContent = e.status === 401 ? "Wrong owner key." : e.message; }
+}
+$("alUnlock").addEventListener("click", () => { key = $("alKey").value.trim(); try { localStorage.setItem("ownerKey", key); } catch {} loadAlerts(); });
+$("alSave").addEventListener("click", async () => {
+  const b = { tax: st.tax, bonus: st.bonus, sellAt: st.sellAt, src: st.src, custom: st.custom, fee: st.fee };
+  for (const [id, k] of Object.entries(AL)) { const el = $(id); b[k] = el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? el.value : Number(el.value); }
+  try { await api("/api/limited-alerts", { method: "POST", body: JSON.stringify(b) }); $("alSaved").textContent = "Saved ✓"; loadAlerts(); }
+  catch (e) { $("alSaved").textContent = e.message; }
+});
+// "+ log buy": adds the purchase to the Profits ledger (method: Limiteds)
+$("rows").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-log]"); if (!b) return;
+  const l = (lm?.limiteds || []).find((x) => x.id === b.dataset.log); if (!l) return;
+  try {
+    await api("/api/ledger", { method: "POST", body: JSON.stringify({ type: "buy", game: "Roblox limiteds", key: String(l.assetId), name: l.name, qty: 1, price: l.usd, ts: Date.now() }) });
+    b.textContent = "logged ✓"; b.disabled = true;
+  } catch (err) { b.textContent = err.message; }
+});
+load(); loadAlerts(); setInterval(load, 3 * 60 * 1000);
 </script>
 </body>
 </html>

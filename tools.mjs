@@ -193,6 +193,7 @@ function suggestPrice(w, l, ledger, me) {
 // What you hold (Profits ledger, first-bought-first-sold), priced at today's Eldorado listings:
 // market value (cheapest listing), what you'd get selling now (1¢ under it, after the fee), and
 // unrealised profit. A daily point of the totals is kept in Supabase row "portfolio_history".
+export const LEDGER_EXTRA = ["Roblox limiteds", "Currency"];
 async function portfolio(port) {
   const ledger = ((await readRow("ledger").catch(() => null)) || []).slice().sort((a, b) => a.ts - b.ts);
   const live = new Map((await allItems(port)).map((i) => [`${i.game}|${i.key}`, i]));
@@ -357,7 +358,9 @@ export async function handleToolsRequest(url, req, res, sendJson, port) {
   }
   if (req.method === "POST") {
     const b = await readBody(req).catch(() => null);
-    if (!b || !b.name || !GAMES[b.game]) { sendJson(res, 400, { error: "Pick an item first." }); return true; }
+    // the Profits ledger also takes Roblox limiteds and currency (Robux, Blade Ball tokens), typed by name
+    const extra = route === "ledger" && LEDGER_EXTRA.includes(b?.game);
+    if (!b || !b.name || !(GAMES[b.game] || extra)) { sendJson(res, 400, { error: "Pick an item first." }); return true; }
     let entry;
     if (route === "watchlist") {
       if (!(Number(b.myPrice) > 0)) { sendJson(res, 400, { error: "Enter your listing price." }); return true; }

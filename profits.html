@@ -18,6 +18,7 @@
   @media (max-width:640px) { .tiles { grid-template-columns:repeat(2, 1fr); } }
   #log { --cols:96px minmax(180px,2fr) 70px 54px repeat(3, minmax(74px,1fr)) 90px; }
   #stock { --cols:minmax(180px,2fr) 60px repeat(3, minmax(84px,1fr)); }
+  #methods { --cols:minmax(130px,1.3fr) repeat(6, minmax(78px,1fr)); }
   #games { --cols:minmax(140px,1.4fr) repeat(4, minmax(84px,1fr)); }
   h2 { font:700 16px "Unbounded", sans-serif; margin:22px 0 8px; }
   .type-buy { color:var(--accent-2); font-weight:800; } .type-sell { color:var(--green); font-weight:800; }
@@ -59,6 +60,7 @@
   <div id="app" hidden>
     <div class="panel">
       <div class="field"><label>Type</label><div class="seg" id="type"><button data-t="buy" class="on" type="button">Bought</button><button data-t="sell" type="button">Sold</button></div></div>
+      <div class="field"><label>What</label><div class="seg" id="method"><button data-m="item" class="on" type="button">Game item</button><button data-m="Roblox limiteds" type="button">Limited</button><button data-m="Currency" type="button">Currency</button></div></div>
       <div class="field grow picker"><label for="item">Item</label>
         <input id="item" type="search" placeholder="Type an item name…" autocomplete="off"><div class="suggest" id="suggest" hidden></div>
         <span class="picked" id="picked"></span></div>
@@ -69,6 +71,9 @@
       <button class="btn" id="add" type="button">Add</button>
       <div class="msg" id="msg" style="flex-basis:100%"></div>
     </div>
+
+    <h2>By method <small class="dim" style="font-size:12px;font-weight:600">which way of making money pays best</small></h2>
+    <div class="tbl" id="methods"><div class="head"><span>Method</span><span class="num">Spent</span><span class="num">Sales</span><span class="num">Profit</span><span class="num">Return</span><span class="num">Avg days held</span><span class="num">Profit / day held</span></div><div id="method-rows"></div></div>
 
     <h2>By game</h2>
     <div class="tbl" id="games"><div class="head"><span>Game</span><span class="num">Spent</span><span class="num">Sales</span><span class="num">Profit</span><span class="num">In stock</span></div><div id="game-rows"></div></div>
@@ -90,7 +95,16 @@ const api = (path, opts = {}) => fetch(path, { ...opts, headers: { "Content-Type
   .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), { status: r.status }); return j; });
 $("date").valueAsDate = new Date();
 
-let type = "buy", picked = null, timer;
+let type = "buy", picked = null, timer, method = "item";
+const PH = { item: "Type an item name…", "Roblox limiteds": "Limited name, e.g. Bighead", Currency: "e.g. Robux 10k or Blade Ball tokens 50k" };
+$("method").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-m]"); if (!b) return;
+  method = b.dataset.m;
+  $("method").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+  picked = null; $("picked").textContent = ""; $("suggest").hidden = true; $("item").placeholder = PH[method];
+  $("item").dispatchEvent(new Event("input"));
+});
+const methodOf = (game) => (game === "Roblox limiteds" ? "Limiteds" : game === "Currency" ? "Currency" : "Game items");
 $("type").addEventListener("click", (e) => {
   const b = e.target.closest("[data-t]"); if (!b) return;
   type = b.dataset.t;
@@ -101,6 +115,11 @@ $("item").addEventListener("input", () => {
   picked = null; $("picked").textContent = "";
   clearTimeout(timer);
   const q = $("item").value.trim();
+  if (method !== "item") { // typed by name: limiteds and currency aren't in the item search
+    $("suggest").hidden = true;
+    if (q) { picked = { game: method, key: q.toLowerCase(), name: q }; $("picked").textContent = method === "Currency" ? "Currency" : "Limited"; }
+    return;
+  }
   if (q.length < 2) { $("suggest").hidden = true; return; }
   timer = setTimeout(async () => {
     const { items } = await fetch(`/api/item-search?q=${encodeURIComponent(q)}`).then((r) => r.json());
@@ -118,20 +137,22 @@ $("item").addEventListener("input", () => {
 // First-bought-first-sold matching per item: each sale is matched against the oldest unsold buys.
 function analyse(entries) {
   const sorted = [...entries].sort((a, b) => a.ts - b.ts);
-  const lots = {}, profitById = {}, games = {};
+  const lots = {}, profitById = {}, games = {}, methods = {};
+  const m = (game) => (methods[methodOf(game)] ||= { spent: 0, revenue: 0, profit: 0, cost: 0, days: 0, qty: 0 });
   let profit = 0, revenue = 0, fees = 0, sold = 0;
   const g = (name) => (games[name] ||= { spent: 0, revenue: 0, profit: 0, stock: 0 });
   for (const e of sorted) {
     const k = `${e.game}|${e.key || e.name}`;
     const L = (lots[k] ||= { game: e.game, name: e.name, key: e.key, queue: [] });
     if (e.type === "buy") {
-      L.queue.push({ qty: e.qty, cost: e.price });
-      g(e.game).spent += e.qty * e.price;
+      L.queue.push({ qty: e.qty, cost: e.price, ts: e.ts });
+      g(e.game).spent += e.qty * e.price; m(e.game).spent += e.qty * e.price;
     } else {
       let left = e.qty, cost = 0;
       while (left > 0 && L.queue.length) {
         const lot = L.queue[0], take = Math.min(left, lot.qty);
         cost += take * lot.cost; lot.qty -= take; left -= take;
+        const M = m(e.game); M.days += take * Math.max(0, (e.ts - lot.ts) / 86400e3); M.qty += take;
         if (!lot.qty) L.queue.shift();
       }
       // sales with no matching buy count as zero-cost (e.g. items you already owned)
@@ -139,11 +160,12 @@ function analyse(entries) {
       profitById[e.id] = p;
       profit += p; revenue += e.qty * e.price; fees += e.fee; sold += e.qty;
       g(e.game).revenue += e.qty * e.price; g(e.game).profit += p;
+      const M = m(e.game); M.revenue += e.qty * e.price; M.profit += p; M.cost += cost;
     }
   }
   const stock = Object.values(lots).map((L) => ({ ...L, qty: L.queue.reduce((n, l) => n + l.qty, 0), cost: L.queue.reduce((n, l) => n + l.qty * l.cost, 0) })).filter((L) => L.qty > 0);
   for (const s of stock) g(s.game).stock += s.cost;
-  return { profit, revenue, fees, sold, stock, profitById, games };
+  return { profit, revenue, fees, sold, stock, profitById, games, methods };
 }
 
 async function load() {
@@ -158,6 +180,19 @@ async function load() {
     const stockCost = a.stock.reduce((n, s) => n + s.cost, 0);
     $("t-stock").textContent = money(stockCost); $("t-stock-sub").textContent = `${a.stock.reduce((n, s) => n + s.qty, 0)} items`;
     $("t-fees").textContent = money(a.fees);
+
+    const ms = Object.entries(a.methods).sort((x, y) => y[1].profit - x[1].profit);
+    $("method-rows").innerHTML = ms.length ? ms.map(([name, x], n) => {
+      const avgDays = x.qty ? x.days / x.qty : null;
+      // total profit ÷ average days an item waited before selling (a same-day flip counts as half a day)
+      const perDay = avgDays != null && x.profit ? x.profit / Math.max(0.5, avgDays) : null;
+      return `<div class="row"><div class="name">${esc(name)}${n === 0 && x.profit > 0 ? ' <span class="chip">best so far</span>' : ""}</div>
+        <div class="num tabular" data-label="Spent">${money(x.spent)}</div><div class="num tabular" data-label="Sales">${money(x.revenue)}</div>
+        <div class="num tabular" data-label="Profit">${signed(x.profit)}</div>
+        <div class="num tabular" data-label="Return">${x.cost ? `${(x.profit / x.cost * 100).toFixed(0)}%` : "—"}</div>
+        <div class="num tabular dim" data-label="Avg days held">${avgDays == null ? "—" : avgDays < 1 ? "< 1" : avgDays.toFixed(1)}</div>
+        <div class="num tabular" data-label="Profit / day held">${perDay == null ? "—" : signed(perDay)}</div></div>`;
+    }).join("") : `<div class="empty">Log buys and sales to compare methods.</div>`;
 
     const games = Object.entries(a.games);
     $("game-rows").innerHTML = games.length ? games.map(([name, x]) => `<div class="row"><div class="name">${esc(name)}</div>

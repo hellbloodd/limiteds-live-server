@@ -1,4 +1,4 @@
-// LimitedsMarket (limitedsmarket.com), every 15 minutes:
+// LimitedsMarket (limitedsmarket.com): limiteds every 3 minutes, the rest every 15:
 // - Roblox limiteds for sale (price in USD + Value/RAP in Robux) for the Limiteds page, which works out
 //   whether buying one, selling it on Roblox and selling the Robux on Eldorado gives back more dollars;
 // - in-game items (MM2, Adopt Me, Steal a Brainrot): cheapest offer per item, as another marketplace on
@@ -10,7 +10,8 @@ import { putCurrency } from "./currency.mjs";
 
 const SITE = "https://limitedsmarket.com";
 const UA = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", Accept: "application/json,text/html" };
-const EVERY_MS = 15 * 60 * 1000;
+const EVERY_MS = 15 * 60 * 1000;      // in-game items + Robux
+const LIMITEDS_MS = 3 * 60 * 1000;    // limiteds (good ones sell fast, and alerts need them quickly)
 const GAMES = { "MM2": "murder-mystery-2", "Adopt Me": "adopt-me", "Steal a Brainrot": "steal-a-brainrot" };
 let data = { v: 1, at: null, limiteds: [], items: {}, robux: null };
 
@@ -49,6 +50,29 @@ async function fetchRap() {
   return rapCache;
 }
 
+// What a limited really sells for right now, from RoUtility: the cheapest copy for sale on Roblox
+// ("bestPrice") and how wanted it is ("demand"). RAP is an average of past sales, so a few big sales
+// can lift it above what anyone pays today; the Limiteds page sells at the lower of the two.
+let marketCache = { at: 0, map: {}, names: {} };
+async function fetchMarketInfo() {
+  if (Date.now() - marketCache.at < 10 * 60 * 1000 && Object.keys(marketCache.map).length) return marketCache;
+  const r = await fetch("https://routility.io/api/public/items", { headers: UA, signal: AbortSignal.timeout(60000) });
+  if (!r.ok) throw new Error(`routility ${r.status}`);
+  const map = {}, names = {};
+  for (const it of (await r.json()).items || []) {
+    const info = { best: it.bestPrice > 0 ? it.bestPrice : null, demand: it.demand || null, trend: it.trend || null };
+    map[it.id] = info;
+    const k = nameKey(it.name); names[k] = k in names ? null : info;
+  }
+  if (Object.keys(map).length < 500) throw new Error("routility: too few items");
+  return (marketCache = { at: Date.now(), map, names });
+}
+// Robux you'd get selling the limited: the lower of RAP and the cheapest copy on sale right now
+export function sellPrice(l) {
+  if (!(l.rap > 0)) return null;
+  return l.best > 0 && l.best < l.rap ? l.best : l.rap;
+}
+
 // every limited listed (200 or so), cheapest first
 async function fetchLimiteds() {
   const out = [];
@@ -59,7 +83,7 @@ async function fetchLimiteds() {
       if (l.status !== "active" || !(l.price_usd > 0)) continue;
       out.push({ id: l.id, assetId: l.asset_id, name: l.item_name, category: l.category, image: l.thumbnail_url, value: l.rap || 0, usd: l.price_usd,
         projected: !!l.is_projected, serial: l.serial_number ?? null, verified: !!l.is_verified_seller, bot: !!l.is_bot_owned, seller: l.seller_code || "",
-        at: l.created_at, url: `${SITE}/listing/${l.id}`, rap: null });
+        at: l.created_at, url: `${SITE}/listing/${l.id}`, rap: null, best: null, demand: null, sell: null });
     }
   }
   return out;
@@ -110,17 +134,38 @@ async function fetchRobux() {
   return best ? { ...best, offers: offers.length, url: `${SITE}/market/robux` } : null;
 }
 
-export async function refreshLimitedsMarket() {
-  const [limiteds, items, robux] = await Promise.all([
-    fetchLimiteds().catch((e) => { console.warn(`LimitedsMarket limiteds failed: ${e.message}`); return null; }),
+// called with the fresh limiteds after each refresh (the limited alerts)
+const listeners = [];
+export const onLimiteds = (fn) => listeners.push(fn);
+
+async function refreshLimiteds() {
+  const limiteds = await fetchLimiteds().catch((e) => { console.warn(`LimitedsMarket limiteds failed: ${e.message}`); return null; });
+  if (!limiteds) return;
+  const [rap, info] = await Promise.all([
+    fetchRap().catch((e) => { console.warn(`Limiteds RAP failed: ${e.message}`); return null; }),
+    fetchMarketInfo().catch((e) => { console.warn(`Limiteds sale prices (RoUtility) failed: ${e.message}`); return null; }),
+  ]);
+  for (const l of limiteds) {
+    if (rap) l.rap = rap.map[l.assetId] ?? rap.names[nameKey(l.name)] ?? null;
+    const m = info && (info.map[l.assetId] ?? info.names[nameKey(l.name)]);
+    if (m) { l.best = m.best; l.demand = m.demand; }
+    l.sell = sellPrice(l);
+  }
+  data = { ...data, v: 1, at: new Date().toISOString(), limiteds, rapSource: rap?.source || data.rapSource || null };
+  for (const fn of listeners) await Promise.resolve(fn(limiteds)).catch((e) => console.warn(`Limited alerts failed: ${e.message}`));
+}
+async function refreshOthers() {
+  const [items, robux] = await Promise.all([
     fetchItems().catch((e) => { console.warn(`LimitedsMarket items failed: ${e.message}`); return null; }),
     fetchRobux().catch((e) => { console.warn(`LimitedsMarket robux failed: ${e.message}`); return null; }),
   ]);
-  const rap = await fetchRap().catch((e) => { console.warn(`Limiteds RAP failed: ${e.message}`); return null; });
-  if (limiteds && rap) for (const l of limiteds) l.rap = rap.map[l.assetId] ?? rap.names[nameKey(l.name)] ?? null;
-  data = { v: 1, at: new Date().toISOString(), limiteds: limiteds || data.limiteds, items: items || data.items, robux: robux || data.robux, rapSource: rap?.source || data.rapSource || null };
+  data = { ...data, items: items || data.items, robux: robux || data.robux, othersAt: new Date().toISOString() };
   if (robux) putCurrency("LimitedsMarket", "robux", { per1k: robux.per1k, url: robux.url, seller: robux.seller, rating: robux.rating, note: `cheapest of ${robux.offers} sellers (3+ reviews)` });
-  if (supabaseConfig()) await writeMm2Row("limitedsmarket", data).catch(() => {});
+}
+const save = () => (supabaseConfig() ? writeMm2Row("limitedsmarket", data).catch(() => {}) : Promise.resolve());
+export async function refreshLimitedsMarket() {
+  await Promise.all([refreshLimiteds(), refreshOthers()]);
+  await save();
 }
 
 // item cards / Flip Finder: LimitedsMarket doesn't say which Adopt Me version a pet is, so Adopt Me
@@ -138,7 +183,10 @@ export function startLimitedsMarket() {
   registerMarket("LimitedsMarket", lmPrice);
   (async () => {
     if (supabaseConfig()) { const saved = await readRow("limitedsmarket").catch(() => null); if (saved?.v === 1) data = saved; }
-    if (!data.rapSource || Date.now() - (Date.parse(data.at) || 0) > EVERY_MS) await refreshLimitedsMarket().catch(() => {});
+    await refreshLimiteds().catch(() => {});
+    if (Date.now() - (Date.parse(data.othersAt) || 0) > EVERY_MS) await refreshOthers().catch(() => {});
+    await save();
   })();
-  setInterval(() => refreshLimitedsMarket().catch(() => {}), EVERY_MS).unref();
+  setInterval(() => refreshLimiteds().catch(() => {}), LIMITEDS_MS).unref();
+  setInterval(() => refreshOthers().then(save).catch(() => {}), EVERY_MS).unref();
 }

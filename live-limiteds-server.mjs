@@ -17,6 +17,7 @@ import { startRemoteMarkets, receiveMarket, remoteMarketStatus } from "./remote-
 import { startCurrency, refreshCurrency, receiveCurrency, currencyPrices } from "./currency.mjs";
 import { startLimitedsMarket, limitedsMarket } from "./limitedsmarket.mjs";
 import { startAlerts, listAlerts, addAlert, removeAlert } from "./alerts.mjs";
+import { startLimitedAlerts, getLimitedAlerts, setLimitedAlerts } from "./limited-alerts.mjs";
 import { startMarketHistory, marketHistory } from "./market-history.mjs";
 import { startSeasons, seasonsReport, preloadSeasons } from "./seasons.mjs";
 import { publicKey as pushPublicKey, addSubscription, notifyPhones, latestNotification } from "./push.mjs";
@@ -201,6 +202,17 @@ const server = http.createServer(async (req, res) => {
         }
       } catch (e) { return sendJson(res, 400, { error: e.message }); }
     }
+    if (parsedUrl.pathname === "/api/limited-alerts") {
+      if (!process.env.OWNER_KEY) return sendJson(res, 503, { error: "Set OWNER_KEY in Render's Environment first." });
+      if (!isOwner(req)) return sendJson(res, 401, { error: "Wrong owner key." });
+      try {
+        if (req.method === "GET") return sendJson(res, 200, await getLimitedAlerts());
+        if (req.method === "POST") {
+          let body = ""; for await (const c of req) { body += c; if (body.length > 10000) break; }
+          return sendJson(res, 200, await setLimitedAlerts(JSON.parse(body || "{}")));
+        }
+      } catch (e) { return sendJson(res, 400, { error: e.message }); }
+    }
     if (parsedUrl.pathname === "/api/alerts") {
       if (!process.env.OWNER_KEY) return sendJson(res, 503, { error: "Set OWNER_KEY (a password of 6+ characters) in Render's Environment first." });
       if (!isOwner(req)) return sendJson(res, 401, { error: "Wrong owner key." });
@@ -280,6 +292,7 @@ if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
   startCurrency(); // Blade Ball tokens and Robux on every marketplace
   startLimitedsMarket(); // LimitedsMarket: limiteds (Limiteds page), in-game items, Robux
   startAlerts(PORT); // the owner's price alerts
+  startLimitedAlerts(); // good LimitedsMarket limiteds -> Discord + phone
   startMoverAlerts(PORT);
   warmDeals(PORT); // Deals page data built in the background
   startPortfolioSnapshots(PORT); // portfolio value saved every 6 hours (the chart fills in without visiting) // Discord + phone when an item's average sale price jumps or drops

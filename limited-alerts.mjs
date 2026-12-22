@@ -1,0 +1,91 @@
+// Limited alerts: after each LimitedsMarket refresh (every 3 minutes), any new listing that pays back
+// enough (sell on Roblox at the lower of RAP and the cheapest copy for sale, pay Roblox's tax, sell the
+// Robux) goes to Discord and the phone. Each listing is announced once. Settings are the owner's, saved in
+// Supabase row "limited_alerts" and changed from the Limiteds page.
+import { readRow, writeMm2Row, supabaseConfig } from "./mm2-values.mjs";
+import { onLimiteds } from "./limitedsmarket.mjs";
+import { currencyPrices } from "./currency.mjs";
+import { post, SITE } from "./deals.mjs";
+import { notifyPhones } from "./push.mjs";
+
+export const DEFAULTS = { on: true, minPct: 20, minUsd: 2, maxPrice: 300, tax: 30, bonus: 20, fee: 0, sellAt: 100, src: "Eldorado", custom: 4.3,
+  skipProjected: true, minDemand: "any" };
+const DEMAND = ["Terrible", "Low", "Normal", "High", "Very High"]; // RoUtility's words, worst to best ("Rare" counts as Normal)
+const MAX_PER_ROUND = 5; // never flood Discord
+let state = null; // { settings, fired: { listingId: timestamp }, seeded }
+
+async function load() {
+  if (state) return state;
+  const saved = supabaseConfig() ? await readRow("limited_alerts").catch(() => null) : null;
+  state = { settings: { ...DEFAULTS, ...(saved?.settings || {}) }, fired: saved?.fired || {}, seeded: !!saved?.seeded };
+  return state;
+}
+const save = () => (supabaseConfig() ? writeMm2Row("limited_alerts", state).catch(() => {}) : Promise.resolve());
+
+export function robuxPer1k(s) {
+  if (s.src === "custom") return Number(s.custom) || null;
+  const list = currencyPrices().prices.robux || [];
+  return (s.src === "Eldorado" ? list.find((r) => r.market === "Eldorado") : list[0])?.per1k ?? null;
+}
+// same maths as the Limiteds page
+export function payback(l, s, per1k) {
+  if (!(l.sell > 0) || !(per1k > 0)) return null;
+  const robux = l.sell * s.sellAt / 100 * (1 - s.tax / 100) * (1 + s.bonus / 100);
+  const back = robux / 1000 * per1k * (1 - s.fee / 100);
+  return { robux, back, profit: back - l.usd, pct: (back - l.usd) / l.usd * 100 };
+}
+const demandOk = (l, s) => s.minDemand === "any" || DEMAND.indexOf(l.demand === "Rare" ? "Normal" : l.demand) >= DEMAND.indexOf(s.minDemand);
+export function isGood(l, s, per1k) {
+  const p = payback(l, s, per1k);
+  return !!p && l.usd <= s.maxPrice && p.pct >= s.minPct && p.profit >= s.minUsd && !(s.skipProjected && l.projected) && demandOk(l, s) ? p : null;
+}
+
+async function check(limiteds) {
+  await load();
+  const s = state.settings, per1k = robuxPer1k(s);
+  const live = new Set(limiteds.map((l) => l.id));
+  for (const id of Object.keys(state.fired)) if (!live.has(id) && Date.now() - state.fired[id] > 7 * 86400e3) delete state.fired[id];
+  // the very first round only remembers what's already listed (those are on the Limiteds page)
+  if (!state.seeded) { for (const l of limiteds) state.fired[l.id] = Date.now(); state.seeded = true; await save(); return; }
+  if (!s.on || !per1k) return;
+  const hits = limiteds.filter((l) => !state.fired[l.id]).map((l) => ({ l, p: isGood(l, s, per1k) })).filter((x) => x.p)
+    .sort((a, b) => b.p.profit - a.p.profit);
+  for (const { l } of hits) state.fired[l.id] = Date.now();
+  for (const { l, p } of hits.slice(0, MAX_PER_ROUND)) {
+    const sold = l.sell === l.best && l.best < l.rap ? `cheapest copy on sale ${fmtR(l.best)} (RAP ${fmtR(l.rap)})` : `RAP ${fmtR(l.rap)}`;
+    await post({
+      username: "Agony Values limited alert",
+      embeds: [{
+        title: `🎩 ${l.name} — $${l.usd.toFixed(2)} → about $${p.back.toFixed(2)} back (+$${p.profit.toFixed(2)}, ${Math.round(p.pct)}%)`,
+        url: l.url, color: 0x22c55e, thumbnail: l.image ? { url: l.image } : undefined,
+        fields: [
+          { name: "Price", value: `$${l.usd.toFixed(2)}`, inline: true },
+          { name: "Sells for", value: sold, inline: true },
+          { name: "Demand", value: l.demand || "—", inline: true },
+          { name: "How it pays", value: `${fmtR(l.sell * s.sellAt / 100)} R$ → ${fmtR(p.robux)} R$ to sell after ${s.tax}% tax, +${s.bonus}% gamepass → $${per1k.toFixed(2)}/1k`, inline: false },
+          { name: "Links", value: `[Buy on LimitedsMarket](${l.url}) · [All limiteds](${SITE}/limiteds)`, inline: false },
+        ],
+        timestamp: new Date().toISOString(),
+      }],
+    }).catch(() => {});
+    notifyPhones({ title: `🎩 ${l.name} — +$${p.profit.toFixed(2)} (${Math.round(p.pct)}%)`, body: `$${l.usd.toFixed(2)} on LimitedsMarket → about $${p.back.toFixed(2)} back`,
+      url: l.url, image: l.image, tag: `limited-${l.id}` }).catch(() => {});
+  }
+  if (hits.length || !state.seeded) await save();
+}
+const fmtR = (n) => Math.round(n).toLocaleString("en-US");
+
+export async function getLimitedAlerts() { await load(); return { settings: state.settings, defaults: DEFAULTS, alerted: Object.keys(state.fired).length }; }
+export async function setLimitedAlerts(b) {
+  await load();
+  const s = { ...state.settings };
+  for (const k of ["minPct", "minUsd", "maxPrice", "tax", "bonus", "fee", "sellAt", "custom"]) if (b?.[k] != null && Number.isFinite(Number(b[k]))) s[k] = Math.max(0, Number(b[k]));
+  for (const k of ["on", "skipProjected"]) if (typeof b?.[k] === "boolean") s[k] = b[k];
+  if (["Eldorado", "lowest", "custom"].includes(b?.src)) s.src = b.src;
+  if (b?.minDemand === "any" || DEMAND.includes(b?.minDemand)) s.minDemand = b.minDemand;
+  state.settings = s;
+  await save();
+  return getLimitedAlerts();
+}
+
+export function startLimitedAlerts() { onLimiteds((limiteds) => check(limiteds)); }
