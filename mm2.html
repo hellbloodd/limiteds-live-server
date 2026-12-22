@@ -474,6 +474,14 @@ function secondLine(i, short = false) {
 // Blade Ball: cheaper than buying the same value in tokens (Eldorado's recommended token price).
 let tokenPerUsd = 0;
 const beatsTokens = (i) => tokenPerUsd > 0 && i.valuePerUsd > tokenPerUsd;
+// Token flip: buy the item's value in tokens at the cheapest marketplace, get the item for them, sell it
+// on Eldorado at its cheapest listing minus the seller fee. Only items with 3+ listings (a real market)
+// and no scam/mismatch warning count. (FLIP_FEE: the Eldorado seller fee, set below)
+const tokenFlip = (i) => {
+  if (!(tokenPerUsd > 0) || !(i.usd > 0) || !(i.value > 0) || (i.listings || 0) < 3 || i.suspect) return null;
+  const cost = i.value / tokenPerUsd, back = i.usd * (1 - FLIP_FEE);
+  return { cost, back, profit: back - cost, pct: (back - cost) / cost * 100 };
+};
 const isRising = (i) => i.usd > 0 && (dealX[i.key] || 0) >= 1.5
   && ((i.changes?.["24h"]?.pct ?? 0) >= 10 || (i.changes?.["7d"]?.pct ?? 0) >= 20);
 
@@ -508,7 +516,10 @@ async function load() {
     $("stats").innerHTML = `<span><b>${items.length}</b> items</span><span>Updated <b>${new Date(data.updatedAt).toLocaleTimeString()}</b></span><span>Values from <a href="${esc(GAME.sourceUrl)}" target="_blank" rel="noopener">${esc(data.source)}</a></span>${data.pricesUpdatedAt ? `<span>Prices from <a href="${esc(GAME.shopUrl)}" target="_blank" rel="noopener">Eldorado.gg</a> · ${new Date(data.pricesUpdatedAt).toLocaleTimeString()}</span><span>Typical: <b>${fmtVpd(medianVpd)}</b> value per $</span>` : ""}${data.tokenRate ? `<span title="Cheapest of all marketplaces on the Currency page${data.tokenRate.eldoradoPer1k ? ` (Eldorado recommended: $${data.tokenRate.eldoradoPer1k.toFixed(2)} / 1k)` : ""}">🪙 Tokens: <b>$${data.tokenRate.per1k.toFixed(2)}</b> / 1k on <a href="${esc(data.tokenRate.url || "/currency")}" target="_blank" rel="noopener">${esc(data.tokenRate.market || "Eldorado")}</a> · <b>${data.tokenRate.perUsd}</b> per $ · <a href="/currency">compare</a></span>` : ""}`;
     if (second) $("stats").insertAdjacentHTML("beforeend", `<span title="Values compared with a second site; its numbers are converted to this site's units">Cross-checked with <a href="${esc(second.url)}" target="_blank" rel="noopener">${esc(second.source)}</a>: <b>${second.matched}</b> items, typical gap <b>${second.medianGap}%</b></span>`);
     tokenPerUsd = data.tokenRate?.perUsd || 0;
-    if (tokenPerUsd && !$("cat").querySelector('option[value="tokens"]')) $("cat").querySelector('option[value="rising"]').insertAdjacentHTML("afterend", '<option value="tokens">🪙 Cheaper than tokens</option>');
+    if (tokenPerUsd && !$("cat").querySelector('option[value="tokens"]')) {
+      $("cat").querySelector('option[value="rising"]').insertAdjacentHTML("afterend", '<option value="tokens">🪙 Cheaper than tokens</option><option value="tokenflip">💰 Token flip (tokens → item → sell)</option>');
+      $("sort").querySelector('option[value="deal"]').insertAdjacentHTML("afterend", '<option value="flip">💰 Best token flip ($ profit)</option><option value="flipPct">💰 Best token flip (% return)</option>');
+    }
     for (const i of data.items || []) { const x = second?.items?.[i.key]; i.v2 = x ? x[0] : null; i.diff = x ? x[1] : null; }
     computeDeals();
     computeFair();
@@ -644,7 +655,7 @@ function render() {
     && (lmin == null || (i.listings || 0) >= lmin) && (lmax == null || (i.listings || 0) <= lmax);
   const onlyDeals = $("only-deals").checked;
   const list = items.filter((i) => (!q || i.name.toLowerCase().includes(q)) && inRange(i) && (!onlyDeals || (i.under >= 20 && i.save >= 1 && !i.suspect))
-    && (deals ? isDeal(i) : c === "rising" ? isRising(i) : c === "tokens" ? beatsTokens(i) : !c || i.category === c));
+    && (deals ? isDeal(i) : c === "rising" ? isRising(i) : c === "tokens" ? beatsTokens(i) : c === "tokenflip" ? tokenFlip(i)?.profit > 0 : !c || i.category === c));
   const v = (x) => x ?? -Infinity;
   const sorters = {
     value: (a, b) => v(b.value) - v(a.value), valueAsc: (a, b) => v(a.value) - v(b.value),
@@ -652,6 +663,7 @@ function render() {
     demand: (a, b) => v(b.demand) - v(a.demand),
     // dollars saved vs the fair price (a 70% discount on a 5-cent item isn't a deal)
     deal: (a, b) => (b.suspect || b.save == null ? -1e9 : b.save) - (a.suspect || a.save == null ? -1e9 : a.save),
+    flip: (a, b) => v(tokenFlip(b)?.profit) - v(tokenFlip(a)?.profit), flipPct: (a, b) => v(tokenFlip(b)?.pct) - v(tokenFlip(a)?.pct),
     vpd: (a, b) => v(b.valuePerUsd) - v(a.valuePerUsd), usdAsc: (a, b) => (a.usd ?? Infinity) - (b.usd ?? Infinity), name: (a, b) => a.name.localeCompare(b.name),
   };
   const byDeal = (a, b) => (deals ? b.save - a.save : dealX[b.key] - dealX[a.key]);
@@ -712,6 +724,9 @@ function tags(i) {
   if (isDeal(i)) out.push(`<span class="badge" title="${usd(i.best[1])} on ${esc(i.best[0])} vs a fair price of ${usd(i.fair)}">🔥 SAVE ${usd(i.save)}</span>`);
   else if (i.suspect) out.push(`<span class="badge token" title="Far cheaper than similar items: often a different item matched by name, or a scam listing">⚠ CHECK</span>`);
   else if (i.under >= 20 && i.save >= 1 && i.diff <= -50) out.push(`<span class="badge token" title="Cheap for this site's value, but ${esc(second?.source || "the second source")} values it ${-i.diff}% lower">⚠ DISPUTED</span>`);
+  const tf = tokenFlip(i);
+  if (tf && tf.profit > 0 && (/^flip/.test($("sort").value) || $("cat").value === "tokenflip"))
+    out.push(`<span class="badge" title="Buy ${fmt(i.value)} tokens for ${usd(tf.cost)} at $${(1000 / tokenPerUsd).toFixed(2)}/1k, get this item, sell it on Eldorado at ${usd(i.usd)} minus ${FLIP_FEE * 100}% fee = ${usd(tf.back)}">💰 FLIP +${usd(tf.profit)} (${Math.round(tf.pct)}%)</span>`);
   if (beatsTokens(i)) {
     const per1k = i.usd / i.value * 1000, market = 1000 / tokenPerUsd;
     out.push(`<span class="badge token" title="This item costs $${per1k.toFixed(2)} per 1k tokens of value — 1k tokens cost $${market.toFixed(2)} on the cheapest marketplace (${(market / per1k).toFixed(1)}× more)">🪙 $${per1k < 1 ? per1k.toFixed(2) : per1k.toFixed(per1k < 10 ? 2 : 1)}/1k</span>`);
