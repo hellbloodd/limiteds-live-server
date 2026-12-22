@@ -132,7 +132,8 @@ export async function scanBrowserMarkets(items, log = console.log) {
 // ---------- Currency (Blade Ball tokens, Robux) ----------
 // Per 1,000, in USD. Robux per 1,000 RECEIVED: gamepass offers that don't cover Roblox's 30% tax
 // deliver 700 per 1,000 bought. Returns { U7BUY: { robux }, GameBoost: { tokens, robux }, Itemku: { tokens, robux } }.
-const EUR_USD = 1.12; // Itemku / U7BUY show EUR; GameBoost gives its own rate
+const EUR_USD = 1.12; // U7BUY shows EUR; GameBoost gives its own rate
+const ITEMKU_USD_MARKUP = 1.05; // Itemku's USD prices are ~5% above its IDR price at its own rate
 export async function scanCurrency(log = console.log) {
   const { chromium } = await import("playwright-core");
   const exe = BROWSERS.find((p) => existsSync(p));
@@ -164,35 +165,69 @@ export async function scanCurrency(log = console.log) {
         log(`GameBoost ${cur}: ${offers.length} offers`);
       } catch (e) { log(`GameBoost ${cur} failed: ${e.message.slice(0, 80)}`); }
     }
-    // Itemku: the package list ("1.000 Token EUR 2.75", "1000 Robux EUR 7.66")
-    for (const [cur, path, word] of [["tokens", "blade-ball-roblox/token", "Token"], ["robux", "roblox/robux-via-username", "Robux"]]) {
+    // Itemku: every seller's price for the 1,000 pack, read from the page's data in IDR (the shown list is
+    // only the featured seller, and in EUR because of where the PC is). Converted with Itemku's own rates,
+    // plus the ~5% Itemku adds when it shows prices in USD (checked against its USD page: 48,000 IDR = $2.75).
+    for (const [cur, path] of [["tokens", "blade-ball-roblox/token"], ["robux", "roblox/robux-via-username"]]) {
       try {
         await page.goto(`https://www.itemku.com/en/g/${path}`, { waitUntil: "domcontentloaded", timeout: 60000 });
-        await page.waitForTimeout(4000);
-        const text = await page.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
-        const packs = [...text.matchAll(new RegExp(String.raw`([\d.,]+)\s*${word}s?\s+(EUR|USD)\s*([\d.,]+)`, "gi"))].map((m) => {
-          const qty = Number(m[1].replace(/[.,](?=\d{3}\b)/g, ""));
-          const price = Number(m[3].replace(/,(?=\d{3}\b)/g, "").replace(",", "."));
-          return { qty, per1k: price * (m[2] === "USD" ? 1 : EUR_USD) / qty * 1000 };
-        }).filter((x) => x.qty >= 100 && x.per1k > 0);
-        const pick = packs.filter((x) => x.qty >= 1000).length ? packs.filter((x) => x.qty >= 1000) : packs;
-        const v = pick.length ? Math.min(...pick.map((x) => x.per1k)) : null;
-        if (v) out.Itemku[cur] = { per1k: v, url: page.url(), note: cur === "robux" ? "gift via username" : `${pick.find((x) => x.per1k === v).qty} pack` };
-        log(`Itemku ${cur}: ${packs.length} packages`);
+        await page.waitForTimeout(3000);
+        const r = await page.evaluate(async (markup) => {
+          const rsc = async (url) => (await fetch(url, { headers: { RSC: "1" } })).text();
+          const base = location.origin + location.pathname;
+          const qtyOf = (name) => { const m = String(name).match(/([\d.,]+)\s*(k)?/i); return m ? Number(m[1].replace(/[.,](?=\d{3}\b)/g, "").replace(",", ".")) * (m[2] ? 1000 : 1) : 0; };
+          let s = await rsc(base);
+          const fxAt = s.indexOf('"fxRate":{');
+          if (fxAt < 0) throw new Error("no exchange rates in the page");
+          const fx = JSON.parse(s.slice(fxAt + 9, s.indexOf("}", fxAt) + 1));
+          const usdPerIdr = fx.USD / fx.IDR;
+          const packs = [...new Map([...s.matchAll(/\{"id":(\d+),"name":"([^"]+)","item_info_group_id":(\d+)/g)]
+            .map((m) => [m[1], { id: m[1], name: m[2], grp: m[3], qty: qtyOf(m[2]) }])).values()].filter((p) => p.qty > 0).sort((a, b) => a.qty - b.qty);
+          const pack = packs.find((p) => p.qty >= 1000) || packs[packs.length - 1];
+          if (!pack) throw new Error("no packs found");
+          const srv = s.match(/"server_id":(\d+)/)?.[1];
+          const url = `${base}?item_info_id=${pack.id}&item_info_group_id=${pack.grp}${srv ? `&server_id=${srv}` : ""}`;
+          s = await rsc(url);
+          const offers = [], seen = new Set();
+          for (const m of s.matchAll(/"price":([\d.]+),"seller_price":[\d.]+,"seller_currency":"(\w+)"/g)) {
+            const before = s.slice(Math.max(0, m.index - 1500), m.index), after = s.slice(m.index, m.index + 2500);
+            const ids = [...before.matchAll(/"item_info_id":(\d+)/g)];
+            const stock = Number(after.match(/"stock":(\d+)/)?.[1] || 0), shop = after.match(/"shop_name":"([^"]+)"/)?.[1], idr = Number(m[1]);
+            if (ids[ids.length - 1]?.[1] !== pack.id || m[2] !== "IDR" || !(idr > 0) || !(stock > 0) || !shop || seen.has(shop + idr)) continue;
+            seen.add(shop + idr);
+            offers.push({ per1k: idr * usdPerIdr * markup / pack.qty * 1000, seller: shop });
+          }
+          return { offers, pack: pack.name, url };
+        }, ITEMKU_USD_MARKUP);
+        const v = robustMin(r.offers.map((o) => o.per1k));
+        if (v) out.Itemku[cur] = { per1k: v, url: r.url, seller: r.offers.find((o) => o.per1k === v).seller,
+          note: `cheapest of ${r.offers.length} sellers, ${r.pack} pack, as Itemku shows it in USD${cur === "robux" ? " · gift via username" : ""}` };
+        log(`Itemku ${cur}: ${r.offers.length} sellers (${r.pack})`);
       } catch (e) { log(`Itemku ${cur} failed: ${e.message.slice(0, 80)}`); }
     }
-    // U7BUY: Robux packages (bought vs received after tax)
+    // U7BUY: its Robux page is now a list of sellers priced per Robux, read from U7BUY's own API (USD).
+    // Gamepass offers that say the 30% tax isn't covered are priced per 1,000 received (÷ 0.7).
     try {
       await page.goto("https://www.u7buy.com/roblox/roblox-robux", { waitUntil: "domcontentloaded", timeout: 60000 });
-      await page.waitForTimeout(4000);
-      const packs = await page.evaluate(() => {
-        const find = (o, d = 0) => { if (!o || typeof o !== "object" || d > 7) return null; if (Array.isArray(o) && o.some((x) => x?.faceValue && x?.price)) return o; for (const v of Object.values(o)) { const r = find(v, d + 1); if (r) return r; } return null; };
-        return (find(useNuxtApp().payload.data) || []).map((x) => ({ price: Number(x.price), received: Number(x.receiveCounts) || Number(x.buyCounts), bought: Number(x.buyCounts) }));
+      await page.waitForTimeout(3000);
+      const rows = await page.evaluate(async () => {
+        const out = [];
+        for (const dt of ["1888166069358653466", "1888166069358653448"]) { // gamepass, gifting
+          const j = await (await fetch(`/prod-api/product/urlMapping/game-service/coins/sku/detail?spuId=1888155406422891004&deliveryTypeId=${dt}&sort=100&pageNum=1&pageSize=50`)).json();
+          for (const r of j?.data?.list?.rows || []) {
+            const c = r.coinsSkuCommonVo || {}, st = r.remoteStoreDetail || {};
+            out.push({ unit: Number(c.unitPrice || c.price), stock: Number(c.inventory) || 0, seller: st.storeName || "", rating: Number(st.favorableRate) || 0, done: Number(st.completedNum) || 0,
+              noTax: /tax[^.\n]{0,40}not\s+covered|not\s+cover[^.\n]{0,20}tax|receive\s+(approximately|about|around)?\s*70\s*%/i.test(c.description || ""), offerId: c.offerId });
+          }
+        }
+        return out;
       });
-      const list = packs.filter((x) => x.price > 0 && x.received > 0).map((x) => ({ per1k: x.price * EUR_USD / x.received * 1000, url: "https://www.u7buy.com/roblox/roblox-robux",
-        note: x.received < x.bought ? "gamepass, tax not covered (per 1,000 received)" : "tax covered" }));
-      out.U7BUY.robux = list.length ? list.reduce((a, b) => (b.per1k < a.per1k ? b : a)) : null;
-      log(`U7BUY robux: ${packs.length} packages`);
+      const list = rows.filter((x) => x.unit > 0 && x.stock > 0 && x.rating >= 95 && x.done >= 20)
+        .map((x) => ({ per1k: x.unit * 1000 / (x.noTax ? 0.7 : 1), url: "https://www.u7buy.com/roblox/roblox-robux", seller: x.seller, rating: x.rating,
+          note: x.noTax ? "tax not covered (price per 1,000 received)" : "tax covered" }));
+      out.U7BUY.robux = best(list, {});
+      if (out.U7BUY.robux) out.U7BUY.robux.note = `cheapest believable of ${list.length} sellers · ${out.U7BUY.robux.note}`;
+      log(`U7BUY robux: ${rows.length} sellers`);
     } catch (e) { log(`U7BUY robux failed: ${e.message.slice(0, 80)}`); }
   } finally { await browser.close().catch(() => {}); }
   for (const m of Object.keys(out)) for (const c of Object.keys(out[m])) if (out[m][c]) out[m][c].per1k = Math.round(out[m][c].per1k * 100) / 100;

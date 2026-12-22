@@ -66,7 +66,7 @@ async function load() {
         <div class="tbl"><div class="head"><span>Marketplace</span><span class="num">$ / 1,000</span><span class="num">vs cheapest</span><span>Details</span><span></span></div>
         ${rows.length ? rows.map((r, i) => `<div class="row">
           <div class="name">${esc(r.market)}${i === 0 ? '<span class="best">CHEAPEST</span>' : ""}</div>
-          <div class="num per tabular" data-label="$ / 1,000">$${r.per1k.toFixed(2)}${r.market !== "Eldorado" ? `<div class="note" style="font-size:10px">≈ $${(r.per1k * (1 + FEE)).toFixed(2)} with ~${Math.round(FEE * 100)}% checkout fee</div>` : ""}</div>
+          <div class="num per tabular" data-label="$ / 1,000">$${r.per1k.toFixed(2)}${!["Eldorado", "Itemku"].includes(r.market) ? `<div class="note" style="font-size:10px">≈ $${(r.per1k * (1 + FEE)).toFixed(2)} with ~${Math.round(FEE * 100)}% checkout fee</div>` : ""}</div>
           <div class="num tabular ${i ? "down" : "up"}" data-label="vs cheapest">${i ? "+" + Math.round((r.per1k / cheapest - 1) * 100) + "%" : "—"}</div>
           <div class="note" data-label="Details">${[r.note, r.seller && `seller ${r.seller}${r.rating ? ` (${r.rating}%)` : ""}`, ago(r.at)].filter(Boolean).map(esc).join(" · ")}</div>
           <a class="buy" href="${esc(r.url)}" target="_blank" rel="noopener">Buy on ${esc(r.market)}</a></div>`).join("") : `<div class="empty">No prices yet — they appear after the next refresh.</div>`}</div>`;
