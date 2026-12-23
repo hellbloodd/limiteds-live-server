@@ -25,7 +25,11 @@ const save = () => (supabaseConfig() ? writeMm2Row("limited_alerts", state).catc
 export function robuxPer1k(s) {
   if (s.src === "custom") return Number(s.custom) || null;
   const list = currencyPrices().prices.robux || [];
-  return (s.src === "Eldorado" ? list.find((r) => r.market === "Eldorado") : list[0])?.per1k ?? null;
+  const eld = list.find((r) => r.market === "Eldorado");
+  if (s.src === "Eldorado") return eld?.per1k ?? null;
+  if (s.src === "eldoCheap") return eld?.cheapest?.per1k ?? eld?.per1k ?? null;
+  const all = [...list.map((r) => r.per1k), eld?.cheapest?.per1k].filter((v) => v > 0); // "lowest": every marketplace
+  return all.length ? Math.min(...all) : null;
 }
 // same maths as the Limiteds page
 export function payback(l, s, per1k) {

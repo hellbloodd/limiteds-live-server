@@ -19,7 +19,15 @@ let currencyAt = Date.now() - MARKETS_EVERY_MS + 2 * 60 * 1000;
 async function runCurrency() {
   currencyAt = Date.now();
   const { scanCurrency } = await import("./browser-markets.mjs");
-  await api("/api/booster/currency", { markets: await scanCurrency((m) => console.log(`  ${m}`)) }).catch((e) => console.log(`  currency failed: ${e.message}`));
+  const markets = await scanCurrency((m) => console.log(`  ${m}`)).catch((e) => { console.log(`  currency failed: ${e.message}`); return {}; });
+  // Eldorado's recommended Robux offer depends on the visitor's country: read it from this PC
+  try {
+    const { readEldoradoRobux } = await import("./currency.mjs");
+    const get = (path) => fetch("https://www.eldorado.gg" + path, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", Accept: "application/json" }, signal: AbortSignal.timeout(20000) }).then((r) => (r.ok ? r.json() : null));
+    const robux = await readEldoradoRobux(get);
+    if (robux) markets.Eldorado = { robux };
+  } catch (e) { console.log(`  Eldorado Robux failed: ${e.message}`); }
+  await api("/api/booster/currency", { markets }).catch((e) => console.log(`  currency failed: ${e.message}`));
 }
 async function runMarkets() {
   marketsRunning = true; marketsAt = Date.now();

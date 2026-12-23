@@ -69,7 +69,7 @@
     <div><label for="tax">Roblox tax %</label><input id="tax" type="number" min="0" max="100" step="1"></div>
     <div><label for="bonus">Gamepass bonus %</label><input id="bonus" type="number" min="0" max="100" step="1" title="Selling Robux as gamepasses: how many more Robux you can sell than you hold"></div>
     <div><label for="sellAt">Sell at % of "sells for"</label><input id="sellAt" type="number" min="1" max="200" step="1" title="100 = the lower of its RAP and the cheapest copy on sale; lower if you'd undercut to sell fast"></div>
-    <div><label for="src">Robux price</label><select id="src"><option value="Eldorado">Eldorado's recommended</option><option value="lowest">Cheapest on Currency page</option><option value="custom">Custom</option></select></div>
+    <div><label for="src">Robux price</label><select id="src"><option value="Eldorado">Eldorado's recommended</option><option value="eldoCheap">Eldorado's cheapest (50+ reviews)</option><option value="lowest">Cheapest of all marketplaces</option><option value="custom">Custom</option></select></div>
     <div id="customBox" hidden><label for="custom">Custom $ per 1,000 R$</label><input id="custom" type="number" min="0" step="0.01"></div>
     <div><label for="aduPay">Adurite price</label><select id="aduPay" title="Adurite's cheapest price is usually for Adurite balance / crypto; paying by card or PayPal goes through a reseller and costs more"><option value="cheapest">Cheapest (balance / crypto)</option><option value="card">Card / PayPal</option></select></div>
     <div><label for="fee">Eldorado seller fee %</label><input id="fee" type="number" min="0" max="50" step="0.5"></div>
@@ -130,8 +130,17 @@ $("q").addEventListener("input", () => { st.q = $("q").value; render(); });
 // $ per 1,000 Robux you'd sell at, and where that figure comes from
 function robuxPrice() {
   if (st.src === "custom") return { per1k: st.custom, from: "your custom price" };
-  const r = st.src === "Eldorado" ? robux.find((x) => x.market === "Eldorado") : robux[0];
-  return r ? { per1k: r.per1k, from: `${r.market}${st.src === "lowest" ? " (cheapest on the Currency page)" : ""}`, url: r.url } : { per1k: null, from: "no Robux price yet" };
+  const eld = robux.find((x) => x.market === "Eldorado");
+  const eldCheap = eld?.cheapest ? { per1k: eld.cheapest.per1k, from: `Eldorado's cheapest seller with 50+ reviews (${eld.cheapest.seller}, ${eld.cheapest.reviews.toLocaleString()} reviews)`, url: `${eld.url}?offerSortingCriterion=Cheapest` } : null;
+  const eldRec = eld ? { per1k: eld.per1k, from: `Eldorado's recommended offer${eld.seller ? ` (${eld.seller})` : ""}`, url: eld.url } : null;
+  let r;
+  if (st.src === "Eldorado") r = eldRec;
+  else if (st.src === "eldoCheap") r = eldCheap || eldRec;
+  else { // cheapest of every marketplace on the Currency page, Eldorado's cheapest seller included
+    const opts = [...robux.map((x) => ({ per1k: x.per1k, from: `${x.market} (cheapest of all marketplaces)`, url: x.url })), eldCheap && { ...eldCheap, from: `${eldCheap.from} — cheapest of all marketplaces` }].filter(Boolean);
+    r = opts.sort((a, b) => a.per1k - b.per1k)[0];
+  }
+  return r ? r : { per1k: null, from: "no Robux price yet" };
 }
 function calc(l, per1k) {
   const sold = l.sell * st.sellAt / 100;                 // Robux you sell the limited for

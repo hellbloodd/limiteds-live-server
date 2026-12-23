@@ -1,5 +1,6 @@
 // Currency prices: Blade Ball tokens and Robux, per 1,000, on every marketplace.
-// - Eldorado (server): its recommended offer, never the cheapest-first list (that's where scams sit).
+// - Eldorado: its recommended offer (read by the PC booster, the server only as a fallback), plus the
+//   cheapest seller with 50+ reviews as "cheapest" on the same entry.
 // - G2G (server): token offers in its Roblox items, cheapest believable one.
 // - U7BUY, GameBoost, Itemku: read by the PC booster's hidden browser (Cloudflare), sent here.
 // - LimitedsMarket (server, limitedsmarket.mjs): its cheapest Robux seller with a few reviews.
@@ -35,12 +36,37 @@ async function eldorado() {
     if (per1k.length === 3) break;
   }
   if (per1k.length) put("Eldorado", "tokens", { per1k: per1k.sort((a, b) => a - b)[per1k.length >> 1], url: "https://www.eldorado.gg/blade-ball-tokens/g/203-0-0", note: "median of the recommended offers" });
-  // Robux: the offer Eldorado recommends on its Robux page
-  const r = await eldoradoJson("/api/predefinedOffers/game?gameId=70&category=Currency&pageIndex=1&pageSize=1");
+  // Robux: only when the PC booster hasn't sent it lately (see readEldoradoRobux)
+  const fromBooster = Date.parse(data.markets.Eldorado?.robux?.fromBoosterAt || "") || 0;
+  if (Date.now() - fromBooster > 2 * 3600 * 1000) { const x = await readEldoradoRobux(); if (x) put("Eldorado", "robux", x); }
+}
+
+// Robux on Eldorado: the offer Eldorado recommends (top of its Robux page), plus the cheapest seller
+// with 50+ reviews, real stock and a normal minimum order. Eldorado picks the recommended offer per
+// visitor country, so the PC booster reads this from the owner's own connection (what they see) and
+// the server's own read is only a fallback.
+export async function readEldoradoRobux(getJson = eldoradoJson) {
+  const r = await getJson("/api/predefinedOffers/game?gameId=70&category=Currency&pageIndex=1&pageSize=1");
   const best = r?.results?.[0];
   const unit = best?.offer?.pricePerUnitInUSD?.amount ?? best?.offer?.pricePerUnit?.amount;
-  if (unit > 0) put("Eldorado", "robux", { per1k: unit * 1000, url: "https://www.eldorado.gg/buy-robux/g/70-0-0", seller: best.user?.username,
-    rating: best.userOrderInfo?.feedbackScore ? Math.round(best.userOrderInfo.feedbackScore * 10) / 10 : null, note: "Eldorado's recommended offer" });
+  if (!(unit > 0)) return null;
+  let cheapest = null;
+  try {
+    const offers = [];
+    for (let page = 1; page <= 3; page++) {
+      const l = await getJson(`/api/v1/currency-management/offers?gameId=70&category=Currency&pageIndex=${page}&pageSize=150`);
+      offers.push(...(l?.results || []));
+      if (!l || page >= (l.totalPages || 1)) break;
+    }
+    const ok = offers.map((x) => ({ per1k: (x.offer?.pricePerUnitInUSD?.amount || 0) * 1000, seller: x.user?.username || "", reviews: x.userOrderInfo?.ratingCount || 0,
+      rating: x.userOrderInfo?.reviewScore, stock: x.offer?.quantity || 0, min: x.offer?.minQuantity || 0 }))
+      .filter((o) => o.per1k > 0 && o.reviews >= 50 && o.stock >= 5000 && o.min <= 20000).sort((a, b) => a.per1k - b.per1k);
+    if (ok[0]) cheapest = { per1k: Math.round(ok[0].per1k * 100) / 100, seller: ok[0].seller, reviews: ok[0].reviews,
+      rating: ok[0].rating ? Math.round(ok[0].rating * 10) / 10 : null, offers: ok.length };
+  } catch { /* the recommended offer is still useful */ }
+  const fb = best.userOrderInfo?.reviewScore ?? best.userOrderInfo?.feedbackScore;
+  return { per1k: unit * 1000, url: "https://www.eldorado.gg/buy-robux/g/70-0-0", seller: best.user?.username, rating: fb ? Math.round(fb * 10) / 10 : null,
+    note: "Eldorado's recommended offer", cheapest };
 }
 
 async function g2g() {
@@ -79,6 +105,7 @@ export async function refreshCurrency() {
 // From the PC booster: { market: { tokens?: {...}, robux?: {...} } }
 export async function receiveCurrency(markets) {
   for (const [market, cur] of Object.entries(markets || {})) {
+    if (market === "Eldorado") { if (cur?.robux?.per1k > 0) put("Eldorado", "robux", { ...cur.robux, fromBoosterAt: new Date().toISOString() }); continue; }
     if (!["U7BUY", "GameBoost", "Itemku"].includes(market)) continue;
     for (const c of Object.keys(CURRENCIES)) if (cur?.[c]) put(market, c, cur[c]);
   }
