@@ -39,6 +39,26 @@ GameBoost / Itemku scan failed: ${e.message}`); }
   finally { marketsRunning = false; }
 }
 
+// Adurite (limiteds + MM2 / Adopt Me / Steal a Brainrot items): one hidden Chrome tab kept open on
+// adurite.com, which blocks the server. Limiteds every 3 minutes, items every 15.
+const ADU_LIM_MS = 3 * 60 * 1000, ADU_ITEMS_MS = 15 * 60 * 1000;
+let aduRunning = false, aduLimAt = 0, aduItemsAt = Date.now() - ADU_ITEMS_MS + 60 * 1000, aduFails = 0;
+async function runAdurite() {
+  aduRunning = true;
+  try {
+    const { aduriteLimiteds, aduriteItems } = await import("./adurite-scan.mjs");
+    const body = {};
+    if (Date.now() - aduLimAt >= ADU_LIM_MS) { aduLimAt = Date.now(); body.limiteds = await aduriteLimiteds(); }
+    if (Date.now() - aduItemsAt >= ADU_ITEMS_MS) { aduItemsAt = Date.now(); body.games = await aduriteItems((m) => console.log(`  ${m}`)); }
+    if (body.limiteds || body.games) await api("/api/booster/adurite", body);
+    aduFails = 0;
+    if (body.games) console.log(`\n${new Date().toLocaleTimeString()}  Adurite: ${body.limiteds?.length ?? "-"} limiteds, items sent.`);
+  } catch (e) {
+    if (++aduFails <= 3 || aduFails % 20 === 0) console.log(`\nAdurite failed: ${e.message}`);
+    if (aduFails % 5 === 0) (await import("./adurite-scan.mjs")).closeAdurite(); // start over with a fresh browser
+  } finally { aduRunning = false; }
+}
+
 const FULL = {
   "Adopt Me": (items) => fetchAmEldoradoPrices(items),
   "Blade Ball values": async () => (await scrapeBbValues()).items, // when bbvalues.uk blocks the server
@@ -91,6 +111,7 @@ for (;;) {
   try { work = await api(`/api/booster/work?max=${PARALLEL * 6}`); }
   catch (e) { console.log(`Can't reach the site (${e.message}) - retrying in 15 s.`); await sleep(15000); continue; }
   if (work.full && !fullRunning) runFull();
+  if (!aduRunning && (Date.now() - aduLimAt >= ADU_LIM_MS || Date.now() - aduItemsAt >= ADU_ITEMS_MS)) runAdurite();
   // browserScan: the on/off switch on the site's Status page (off = no Chrome pages at all)
   if (work.browserScan === false) {
     if (!scanOffSaid) console.log("\nGameBoost / Itemku item scan is switched off on the site (Status page) - currency prices are still read."); scanOffSaid = true;

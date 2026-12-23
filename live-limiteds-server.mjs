@@ -15,7 +15,7 @@ import { startG2g, g2gStatus, g2gRefreshNow } from "./g2g.mjs";
 import { startU7, u7Status, u7RefreshNow } from "./u7buy.mjs";
 import { startRemoteMarkets, receiveMarket, remoteMarketStatus } from "./remote-markets.mjs";
 import { startCurrency, refreshCurrency, receiveCurrency, currencyPrices } from "./currency.mjs";
-import { startLimitedsMarket, limitedsMarket } from "./limitedsmarket.mjs";
+import { startLimitedsMarket, limitedsMarket, receiveAduriteLimiteds } from "./limitedsmarket.mjs";
 import { startAlerts, listAlerts, addAlert, removeAlert } from "./alerts.mjs";
 import { startLimitedAlerts, getLimitedAlerts, setLimitedAlerts } from "./limited-alerts.mjs";
 import { startMarketHistory, marketHistory } from "./market-history.mjs";
@@ -153,6 +153,13 @@ const server = http.createServer(async (req, res) => {
       if (parsedUrl.pathname === "/api/booster/full" && req.method === "GET") return sendJson(res, 200, boosterTakeFull() || { game: null });
       let body = ""; for await (const c of req) { body += c; if (body.length > 30e6) break; }
       if (parsedUrl.pathname === "/api/booster/currency") { let b = {}; try { b = JSON.parse(body); } catch { /* bad body */ } return sendJson(res, 200, await receiveCurrency(b.markets)); }
+      if (parsedUrl.pathname === "/api/booster/adurite") { // Adurite limiteds + in-game items (booster's browser)
+        let b = {}; try { b = JSON.parse(body); } catch { /* bad body */ }
+        const out = {};
+        if (b.games) out.items = await receiveMarket("Adurite", b.games);
+        if (Array.isArray(b.limiteds)) out.limiteds = await receiveAduriteLimiteds(b.limiteds);
+        return sendJson(res, 200, out);
+      }
       if (parsedUrl.pathname === "/api/booster/market") { let b = {}; try { b = JSON.parse(body); } catch { /* bad body */ } return sendJson(res, 200, await receiveMarket(b.market, b.games)); }
       if (parsedUrl.pathname === "/api/booster/full") { let b = {}; try { b = JSON.parse(body); } catch { /* bad body */ } return sendJson(res, 200, boosterFinishFull(b.game, b.prices)); }
       let results = []; try { results = JSON.parse(body).results || []; } catch { /* bad body */ }

@@ -1,4 +1,4 @@
-// Marketplaces read by the PC booster's hidden browser (GameBoost, Itemku): the booster sends the
+// Marketplaces read by the PC booster's hidden browser (GameBoost, Itemku, Adurite): the booster sends the
 // cheapest price per item; we keep them (Supabase rows "market_gameboost" / "market_itemku") and
 // offer them to the Flip Finder like G2G/U7BUY. Prices older than 6 hours aren't used.
 import { readRow, writeMm2Row, supabaseConfig } from "./mm2-values.mjs";
@@ -7,6 +7,7 @@ import { registerMarket, words, itemIsFinisher, finKey } from "./markets.mjs";
 const MAX_AGE_MS = 6 * 3600 * 1000;
 const SEARCH = {
   GameBoost: { "MM2": "murder-mystery-2", "Adopt Me": "adopt-me", "Blade Ball": "blade-ball" },
+  Adurite: { "MM2": "mm2", "Adopt Me": "adopt-me", "Steal a Brainrot": "steal-a-brainrot" },
   Itemku: { "MM2": "murder-mystery-2/weapon", "Adopt Me": "adopt-me/pet", "Blade Ball": "blade-ball-roblox/limited-swords", "Steal a Brainrot": "steal-a-brainrot/item" },
 };
 const store = {}; // market -> { updatedAt, games }

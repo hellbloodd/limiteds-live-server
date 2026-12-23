@@ -1,4 +1,5 @@
-// LimitedsMarket (limitedsmarket.com): limiteds every 3 minutes, the rest every 15:
+// LimitedsMarket (limitedsmarket.com): limiteds every 3 minutes, the rest every 15. Adurite's limiteds
+// are merged in too (read by the PC booster, see adurite-scan.mjs).
 // - Roblox limiteds for sale (price in USD + Value/RAP in Robux) for the Limiteds page, which works out
 //   whether buying one, selling it on Roblox and selling the Robux on Eldorado gives back more dollars;
 // - in-game items (MM2, Adopt Me, Steal a Brainrot): cheapest offer per item, as another marketplace on
@@ -13,7 +14,12 @@ const UA = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKi
 const EVERY_MS = 15 * 60 * 1000;      // in-game items + Robux
 const LIMITEDS_MS = 3 * 60 * 1000;    // limiteds (good ones sell fast, and alerts need them quickly)
 const GAMES = { "MM2": "murder-mystery-2", "Adopt Me": "adopt-me", "Steal a Brainrot": "steal-a-brainrot" };
-let data = { v: 1, at: null, limiteds: [], items: {}, robux: null };
+let data = { v: 1, at: null, limiteds: [], items: {}, robux: null, adurite: null };
+// LimitedsMarket's own listings from the last refresh; Adurite's come from the PC booster
+// (data.adurite = { at, list }) and are only used while under 30 minutes old.
+let lmList = null;
+const ADURITE_MAX_AGE = 30 * 60 * 1000;
+let savedAt = 0;
 
 const getJson = async (path) => {
   const r = await fetch(SITE + path, { headers: UA, signal: AbortSignal.timeout(30000) });
@@ -139,8 +145,26 @@ const listeners = [];
 export const onLimiteds = (fn) => listeners.push(fn);
 
 async function refreshLimiteds() {
-  const limiteds = await fetchLimiteds().catch((e) => { console.warn(`LimitedsMarket limiteds failed: ${e.message}`); return null; });
-  if (!limiteds) return;
+  const fresh = await fetchLimiteds().catch((e) => { console.warn(`LimitedsMarket limiteds failed: ${e.message}`); return null; });
+  if (fresh) lmList = fresh.map((l) => ({ ...l, market: "LimitedsMarket" }));
+  await rebuild();
+}
+// From the booster: Adurite's cheapest copy of each limited
+export async function receiveAduriteLimiteds(list) {
+  const clean = list.filter((l) => l && l.assetId && l.usd > 0 && l.name).slice(0, 5000).map((l) => ({
+    id: String(l.id), assetId: String(l.assetId), name: String(l.name), category: l.category || "", image: l.image || "", value: Number(l.value) || 0,
+    usd: Number(l.usd), cardUsd: Number(l.cardUsd) > 0 ? Number(l.cardUsd) : null, projected: false, serial: null, verified: !!l.verified, bot: false,
+    seller: String(l.seller || ""), at: null, url: String(l.url || ""), copies: Number(l.copies) || 1, market: "Adurite", rap: null, best: null, demand: null, sell: null }));
+  data.adurite = { at: new Date().toISOString(), list: clean };
+  await rebuild();
+  if (Date.now() - savedAt > 15 * 60 * 1000) { savedAt = Date.now(); await save(); } // it's big: saved every 15 min, not every 3
+  return { ok: true, limiteds: clean.length };
+}
+// LimitedsMarket + Adurite listings, with live RAP / cheapest copy / demand, then the limited alerts
+async function rebuild() {
+  if (!lmList) lmList = (data.limiteds || []).filter((l) => (l.market || "LimitedsMarket") === "LimitedsMarket");
+  const adu = data.adurite && Date.now() - Date.parse(data.adurite.at) < ADURITE_MAX_AGE ? data.adurite.list.map((l) => ({ ...l })) : [];
+  const limiteds = [...lmList.map((l) => ({ ...l })), ...adu];
   const [rap, info] = await Promise.all([
     fetchRap().catch((e) => { console.warn(`Limiteds RAP failed: ${e.message}`); return null; }),
     fetchMarketInfo().catch((e) => { console.warn(`Limiteds sale prices (RoUtility) failed: ${e.message}`); return null; }),
@@ -151,8 +175,10 @@ async function refreshLimiteds() {
     if (m) { l.best = m.best; l.demand = m.demand; }
     l.sell = sellPrice(l);
   }
-  data = { ...data, v: 1, at: new Date().toISOString(), limiteds, rapSource: rap?.source || data.rapSource || null };
-  for (const fn of listeners) await Promise.resolve(fn(limiteds)).catch((e) => console.warn(`Limited alerts failed: ${e.message}`));
+  // Adurite limiteds without a RAP can't be priced (there are thousands), so they're left out
+  const priced = limiteds.filter((l) => l.market !== "Adurite" || l.sell > 0);
+  data = { ...data, v: 1, at: new Date().toISOString(), limiteds: priced, rapSource: rap?.source || data.rapSource || null };
+  for (const fn of listeners) await Promise.resolve(fn(priced)).catch((e) => console.warn(`Limited alerts failed: ${e.message}`));
 }
 async function refreshOthers() {
   const [items, robux] = await Promise.all([
@@ -176,7 +202,7 @@ function lmPrice(game, name, code = "") {
   return hit ? { usd: hit.usd, offers: hit.offers, url: hit.url } : null;
 }
 
-export const limitedsMarket = () => ({ at: data.at, limiteds: data.limiteds, robux: data.robux, rapSource: data.rapSource });
+export const limitedsMarket = () => ({ at: data.at, aduriteAt: data.adurite?.at || null, limiteds: data.limiteds, robux: data.robux, rapSource: data.rapSource });
 export const limitedsMarketRobux = () => data.robux;
 
 export function startLimitedsMarket() {

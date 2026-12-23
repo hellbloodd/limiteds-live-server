@@ -533,7 +533,7 @@ async function load() {
 
 // Direct links to the cheapest listing on Eldorado and every other marketplace that has the item;
 // the cheapest of all is highlighted.
-const MK_SHORT = { Eldorado: "Eldorado", G2G: "G2G", U7BUY: "U7BUY", GameBoost: "GameBoost", Itemku: "Itemku", LimitedsMarket: "LimMarket" };
+const MK_SHORT = { Eldorado: "Eldorado", G2G: "G2G", U7BUY: "U7BUY", GameBoost: "GameBoost", Itemku: "Itemku", LimitedsMarket: "LimMarket", Adurite: "Adurite" };
 function marketOffers(i) {
   const list = [...(i.usd && i.eldoradoUrl ? [["Eldorado", i.usd, i.cheapestUrl || i.eldoradoUrl]] : []), ...(i.others || [])];
   return list.sort((a, b) => a[1] - b[1]);
@@ -790,7 +790,7 @@ function chartView(allPoints, days, fmtY = shortNum, emptyMsg = "No value histor
 const valueFmt = (v) => shortNum(Math.round(v));
 const priceFmt = (v) => (v >= 100 ? "$" + Math.round(v).toLocaleString() : "$" + v.toFixed(2));
 // several marketplaces' prices as lines on one chart
-const MARKET_COLORS = { Eldorado: "#f5b400", G2G: "#ef4444", U7BUY: "#f97316", GameBoost: "#a78bfa", Itemku: "#22d3ee", LimitedsMarket: "#22c55e" };
+const MARKET_COLORS = { Eldorado: "#f5b400", G2G: "#ef4444", U7BUY: "#f97316", GameBoost: "#a78bfa", Itemku: "#22d3ee", LimitedsMarket: "#22c55e", Adurite: "#fb7185" };
 function marketsChartView(series, days) {
   const cutoff = days ? Date.now() - days * 864e5 : 0;
   const lines = series.map((s) => ({ ...s, points: [...s.points.filter((p) => p[0] >= cutoff), [Date.now(), s.points[s.points.length - 1][1]]] })).filter((s) => s.points.length);

@@ -50,6 +50,7 @@
   .log { background:none; border:1px solid rgba(255,255,255,.15); color:var(--muted); border-radius:999px; font-size:11px; padding:3px 8px; cursor:pointer; }
   .log:hover { color:var(--text); border-color:var(--accent); }
   .foot { color:var(--muted); font-size:12px; margin-top:8px; line-height:1.55; }
+.badge.adu{color:#fb7185;border-color:rgba(251,113,133,.4)}.badge.lm{color:#4ade80;border-color:rgba(74,222,128,.35)}
 </style>
 <link rel="stylesheet" href="/glass.css">
 </head>
@@ -60,7 +61,7 @@
   <section class="hero">
     <div>
       <h1>Limiteds</h1>
-      <p class="dim" id="intro">Roblox limiteds for sale on <a href="https://limitedsmarket.com/market" target="_blank" rel="noopener">LimitedsMarket</a>. Each one is checked the way you'd cash it out: buy it, sell it on Roblox at its <b>live RAP</b> (what it really sells for, not its value), pay Roblox's tax, then sell the Robux on Eldorado. Green = you get back more dollars than you paid.</p>
+      <p class="dim" id="intro">Roblox limiteds for sale on <a href="https://limitedsmarket.com/market" target="_blank" rel="noopener">LimitedsMarket</a> and <a href="https://adurite.com/" target="_blank" rel="noopener">Adurite</a> (its cheapest copy of each). Each one is checked the way you'd cash it out: buy it, sell it on Roblox at its <b>live RAP</b> (what it really sells for, not its value), pay Roblox's tax, then sell the Robux on Eldorado. Green = you get back more dollars than you paid.</p>
     </div>
   </section>
 
@@ -70,6 +71,7 @@
     <div><label for="sellAt">Sell at % of "sells for"</label><input id="sellAt" type="number" min="1" max="200" step="1" title="100 = the lower of its RAP and the cheapest copy on sale; lower if you'd undercut to sell fast"></div>
     <div><label for="src">Robux price</label><select id="src"><option value="Eldorado">Eldorado's recommended</option><option value="lowest">Cheapest on Currency page</option><option value="custom">Custom</option></select></div>
     <div id="customBox" hidden><label for="custom">Custom $ per 1,000 R$</label><input id="custom" type="number" min="0" step="0.01"></div>
+    <div><label for="aduPay">Adurite price</label><select id="aduPay" title="Adurite's cheapest price is usually for Adurite balance / crypto; paying by card or PayPal goes through a reseller and costs more"><option value="cheapest">Cheapest (balance / crypto)</option><option value="card">Card / PayPal</option></select></div>
     <div><label for="fee">Eldorado seller fee %</label><input id="fee" type="number" min="0" max="50" step="0.5"></div>
   </section>
   <div class="card rate-box" id="rate">Loading Robux prices…</div>
@@ -92,6 +94,7 @@
 
   <div class="ctl">
     <input id="q" type="search" placeholder="Search limiteds…">
+    <select id="mk"><option value="">All marketplaces</option><option>LimitedsMarket</option><option>Adurite</option></select>
     <select id="sort"><option value="profit">Most profit</option><option value="roi">Best return %</option><option value="rate">Lowest $ per 1k Robux</option><option value="cheap">Cheapest</option></select>
     <label><input type="checkbox" id="onlyProfit"> only profitable</label>
     <label><input type="checkbox" id="hideProjected"> hide projected values</label>
@@ -108,7 +111,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (n) => (n == null ? "—" : `${n < 0 ? "−" : ""}$${Math.abs(n).toFixed(2)}`);
 const num = (n) => Math.round(n).toLocaleString();
-const DEF = { tax: 30, bonus: 20, sellAt: 100, src: "Eldorado", custom: 3.5, fee: 0, q: "", sort: "profit", onlyProfit: false, hideProjected: false };
+const DEF = { tax: 30, bonus: 20, sellAt: 100, src: "Eldorado", custom: 3.5, fee: 0, q: "", sort: "profit", onlyProfit: false, hideProjected: false, aduPay: "cheapest", mk: "" };
 const st = (() => { try { return { ...DEF, ...JSON.parse(localStorage.getItem("limitedsCalc2") || "{}"), q: "" }; } catch { return { ...DEF }; } })();
 const save = () => { try { localStorage.setItem("limitedsCalc2", JSON.stringify(st)); } catch { /* private mode */ } };
 let lm = null, robux = [];
@@ -119,6 +122,7 @@ const api = (path, opts = {}) => fetch(path, { ...opts, headers: { "Content-Type
 
 for (const k of ["tax", "bonus", "sellAt", "custom", "fee"]) { $(k).value = st[k]; $(k).addEventListener("input", () => { st[k] = Number($(k).value) || 0; save(); render(); }); }
 $("src").value = st.src; $("src").addEventListener("change", () => { st.src = $("src").value; save(); render(); });
+for (const k of ["aduPay", "mk"]) { $(k).value = st[k]; $(k).addEventListener("change", () => { st[k] = $(k).value; save(); render(); }); }
 $("sort").value = st.sort; $("sort").addEventListener("change", () => { st.sort = $("sort").value; save(); render(); });
 for (const k of ["onlyProfit", "hideProjected"]) { $(k).checked = st[k]; $(k).addEventListener("change", () => { st[k] = $(k).checked; save(); render(); }); }
 $("q").addEventListener("input", () => { st.q = $("q").value; render(); });
@@ -140,7 +144,8 @@ function calc(l, per1k) {
 function render() {
   $("customBox").hidden = st.src !== "custom";
   const rp = robuxPrice();
-  const list = (lm?.limiteds || []).filter((l) => (l.sell ?? l.rap) > 0).map((l) => ({ ...l, sell: l.sell ?? l.rap })).map((l) => ({ ...l, ...calc(l, rp.per1k) }));
+  const list = (lm?.limiteds || []).filter((l) => (l.sell ?? l.rap) > 0 && (!st.mk || (l.market || "LimitedsMarket") === st.mk))
+    .map((l) => ({ ...l, market: l.market || "LimitedsMarket", listUsd: l.usd, usd: st.aduPay === "card" && l.cardUsd > 0 ? l.cardUsd : l.usd, sell: l.sell ?? l.rap })).map((l) => ({ ...l, ...calc(l, rp.per1k) }));
   const mult = st.sellAt / 100 * (1 - st.tax / 100) * (1 + st.bonus / 100) * (1 - st.fee / 100);
   $("rate").innerHTML = rp.per1k
     ? `Selling Robux at <b>$${rp.per1k.toFixed(2)}</b> per 1,000 — ${esc(rp.from)}${rp.url ? ` · <a href="${esc(rp.url)}" target="_blank" rel="noopener">see offers</a>` : ""}.<br>
@@ -153,13 +158,13 @@ function render() {
   $("rows").innerHTML = rows.slice(0, 300).map((l) => `<div class="row">
       <div class="item"><img src="${esc(l.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div style="min-width:0">
         <div class="nm" title="${esc(l.name)}">${esc(l.name)}</div>
-        <div><span class="badge">${esc(l.category || "Limited")}</span>${l.projected ? `<span class="badge warn" title="Rolimons marks this item as projected: its RAP was pushed up by unusual sales">⚠ projected</span>` : ""}${l.serial != null ? `<span class="badge">#${esc(l.serial)}</span>` : ""}${l.demand ? `<span class="badge ${/high|rare/i.test(l.demand) ? "ok" : /low|terrible/i.test(l.demand) ? "warn" : ""}" title="RoUtility demand">${esc(l.demand)} demand</span>` : ""}${l.verified ? `<span class="badge ok">verified seller</span>` : ""}</div></div></div>
-      <div class="num tabular" data-label="Price">${money(l.usd)}</div>
+        <div><span class="badge">${esc(l.category || "Limited")}</span>${l.projected ? `<span class="badge warn" title="Rolimons marks this item as projected: its RAP was pushed up by unusual sales">⚠ projected</span>` : ""}${l.serial != null ? `<span class="badge">#${esc(l.serial)}</span>` : ""}${l.demand ? `<span class="badge ${/high|rare/i.test(l.demand) ? "ok" : /low|terrible/i.test(l.demand) ? "warn" : ""}" title="RoUtility demand">${esc(l.demand)} demand</span>` : ""}${l.verified ? `<span class="badge ok">${l.market === "Adurite" ? "reputable seller" : "verified seller"}</span>` : ""}<span class="badge ${l.market === "Adurite" ? "adu" : "lm"}">${esc(l.market)}</span>${l.copies > 1 ? `<span class="badge" title="Copies for sale on Adurite (cheapest shown)">${l.copies} for sale</span>` : ""}</div></div></div>
+      <div class="num tabular" data-label="Price">${money(l.usd)}${l.cardUsd > 0 && Math.abs(l.cardUsd - l.listUsd) > 0.01 ? `<div class="how" title="Adurite: balance / crypto price vs card / PayPal price">${st.aduPay === "card" ? `crypto ${money(l.listUsd)}` : `card ${money(l.cardUsd)}`}</div>` : ""}</div>
       <div class="num tabular" data-label="Sells for">${num(l.sell)}<div class="how">${l.best && l.best < l.rap ? `<span title="Cheapest copy for sale on Roblox now — below the RAP">cheapest copy</span> · RAP ${num(l.rap)}` : "RAP"}${l.value && Math.abs(l.value / l.rap - 1) > 0.05 ? ` · value ${num(l.value)}` : ""}</div></div>
       <div class="num tabular dim" data-label="$/1k">$${l.rate.toFixed(2)}</div>
       <div class="num profit ${l.profit > 0 ? "up" : "down"}" data-label="Profit">${l.profit == null ? "—" : `${l.profit > 0 ? "+" : ""}${money(l.profit)}<div class="how">${Math.round(l.roi)}%</div>`}</div>
       <div class="how how-cell" data-label="How it pays">sell ${num(l.sold)} R$ → ${num(l.kept)} after tax → ${num(l.robuxOut)} R$ sold${l.usdOut != null ? ` → <b>${money(l.usdOut)}</b> back` : ""}</div>
-      <div class="acts"><a class="buy" href="${esc(l.url)}" target="_blank" rel="noopener">Buy ${money(l.usd)}</a>${owner ? `<button class="log" type="button" data-log="${esc(l.id)}" title="Add this buy to your Profits page">+ log buy</button>` : ""}</div></div>`).join("")
+      <div class="acts"><a class="buy" href="${esc(l.url)}" target="_blank" rel="noopener" title="Buy on ${esc(l.market)}">Buy ${money(l.usd)}</a>${owner ? `<button class="log" type="button" data-log="${esc(l.id)}" title="Add this buy to your Profits page">+ log buy</button>` : ""}</div></div>`).join("")
     || `<div class="empty">${lm ? "Nothing matches." : "Loading…"}</div>`;
 }
 async function load() {

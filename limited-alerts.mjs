@@ -17,7 +17,7 @@ let state = null; // { settings, fired: { listingId: timestamp }, seeded }
 async function load() {
   if (state) return state;
   const saved = supabaseConfig() ? await readRow("limited_alerts").catch(() => null) : null;
-  state = { settings: { ...DEFAULTS, ...(saved?.settings || {}) }, fired: saved?.fired || {}, seeded: !!saved?.seeded };
+  state = { settings: { ...DEFAULTS, ...(saved?.settings || {}) }, fired: saved?.fired || {}, seeded: !!saved?.seeded, markets: saved?.markets || null };
   return state;
 }
 const save = () => (supabaseConfig() ? writeMm2Row("limited_alerts", state).catch(() => {}) : Promise.resolve());
@@ -46,7 +46,11 @@ async function check(limiteds) {
   const live = new Set(limiteds.map((l) => l.id));
   for (const id of Object.keys(state.fired)) if (!live.has(id) && Date.now() - state.fired[id] > 7 * 86400e3) delete state.fired[id];
   // the very first round only remembers what's already listed (those are on the Limiteds page)
-  if (!state.seeded) { for (const l of limiteds) state.fired[l.id] = Date.now(); state.seeded = true; await save(); return; }
+  if (!state.seeded) { for (const l of limiteds) state.fired[l.id] = Date.now(); state.seeded = true; state.markets = [...new Set(limiteds.map((l) => l.market || "LimitedsMarket"))]; await save(); return; }
+  // same for a marketplace seen for the first time (Adurite was added later): no burst of old listings
+  state.markets ||= ["LimitedsMarket"];
+  const newMarkets = [...new Set(limiteds.map((l) => l.market || "LimitedsMarket"))].filter((m) => !state.markets.includes(m));
+  if (newMarkets.length) { for (const l of limiteds) if (newMarkets.includes(l.market)) state.fired[l.id] = Date.now(); state.markets.push(...newMarkets); await save(); }
   if (!s.on || !per1k) return;
   const hits = limiteds.filter((l) => !state.fired[l.id]).map((l) => ({ l, p: isGood(l, s, per1k) })).filter((x) => x.p)
     .sort((a, b) => b.p.profit - a.p.profit);
@@ -59,16 +63,16 @@ async function check(limiteds) {
         title: `🎩 ${l.name} — $${l.usd.toFixed(2)} → about $${p.back.toFixed(2)} back (+$${p.profit.toFixed(2)}, ${Math.round(p.pct)}%)`,
         url: l.url, color: 0x22c55e, thumbnail: l.image ? { url: l.image } : undefined,
         fields: [
-          { name: "Price", value: `$${l.usd.toFixed(2)}`, inline: true },
+          { name: "Price", value: `$${l.usd.toFixed(2)} on ${l.market || "LimitedsMarket"}${l.cardUsd && l.cardUsd > l.usd ? ` (card $${l.cardUsd.toFixed(2)})` : ""}`, inline: true },
           { name: "Sells for", value: sold, inline: true },
           { name: "Demand", value: l.demand || "—", inline: true },
           { name: "How it pays", value: `${fmtR(l.sell * s.sellAt / 100)} R$ → ${fmtR(p.robux)} R$ to sell after ${s.tax}% tax, +${s.bonus}% gamepass → $${per1k.toFixed(2)}/1k`, inline: false },
-          { name: "Links", value: `[Buy on LimitedsMarket](${l.url}) · [All limiteds](${SITE}/limiteds)`, inline: false },
+          { name: "Links", value: `[Buy on ${l.market || "LimitedsMarket"}](${l.url}) · [All limiteds](${SITE}/limiteds)`, inline: false },
         ],
         timestamp: new Date().toISOString(),
       }],
     }).catch(() => {});
-    notifyPhones({ title: `🎩 ${l.name} — +$${p.profit.toFixed(2)} (${Math.round(p.pct)}%)`, body: `$${l.usd.toFixed(2)} on LimitedsMarket → about $${p.back.toFixed(2)} back`,
+    notifyPhones({ title: `🎩 ${l.name} — +$${p.profit.toFixed(2)} (${Math.round(p.pct)}%)`, body: `$${l.usd.toFixed(2)} on ${l.market || "LimitedsMarket"} → about $${p.back.toFixed(2)} back`,
       url: l.url, image: l.image, tag: `limited-${l.id}` }).catch(() => {});
   }
   if (hits.length || !state.seeded) await save();
