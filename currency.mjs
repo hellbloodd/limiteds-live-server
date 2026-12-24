@@ -46,27 +46,35 @@ async function eldorado() {
 // visitor country, so the PC booster reads this from the owner's own connection (what they see) and
 // the server's own read is only a fallback.
 export async function readEldoradoRobux(getJson = eldoradoJson) {
-  const r = await getJson("/api/predefinedOffers/game?gameId=70&category=Currency&pageIndex=1&pageSize=1");
+  // Eldorado's featured offer; sometimes it has none (empty list) - then the seller list below is used
+  const r = await getJson("/api/predefinedOffers/game?gameId=70&category=Currency&pageIndex=1&pageSize=1").catch(() => null);
   const best = r?.results?.[0];
   const unit = best?.offer?.pricePerUnitInUSD?.amount ?? best?.offer?.pricePerUnit?.amount;
-  if (!(unit > 0)) return null;
-  let cheapest = null;
-  try {
-    const offers = [];
-    for (let page = 1; page <= 3; page++) {
-      const l = await getJson(`/api/v1/currency-management/offers?gameId=70&category=Currency&pageIndex=${page}&pageSize=150`);
-      offers.push(...(l?.results || []));
-      if (!l || page >= (l.totalPages || 1)) break;
-    }
-    const ok = offers.map((x) => ({ per1k: (x.offer?.pricePerUnitInUSD?.amount || 0) * 1000, seller: x.user?.username || "", reviews: x.userOrderInfo?.ratingCount || 0,
-      rating: x.userOrderInfo?.reviewScore, stock: x.offer?.quantity || 0, min: x.offer?.minQuantity || 0 }))
-      .filter((o) => o.per1k > 0 && o.reviews >= 50 && o.stock >= 5000 && o.min <= 20000).sort((a, b) => a.per1k - b.per1k);
-    if (ok[0]) cheapest = { per1k: Math.round(ok[0].per1k * 100) / 100, seller: ok[0].seller, reviews: ok[0].reviews,
-      rating: ok[0].rating ? Math.round(ok[0].rating * 10) / 10 : null, offers: ok.length };
-  } catch { /* the recommended offer is still useful */ }
-  const fb = best.userOrderInfo?.reviewScore ?? best.userOrderInfo?.feedbackScore;
-  return { per1k: unit * 1000, url: "https://www.eldorado.gg/buy-robux/g/70-0-0", seller: best.user?.username, rating: fb ? Math.round(fb * 10) / 10 : null,
-    note: "Eldorado's recommended offer", cheapest };
+  const offers = [];
+  for (let page = 1; page <= 3; page++) {
+    const l = await getJson(`/api/v1/currency-management/offers?gameId=70&category=Currency&pageIndex=${page}&pageSize=150`).catch(() => null);
+    offers.push(...(l?.results || []));
+    if (!l || page >= (l.totalPages || 1)) break;
+  }
+  // sellers with 50+ reviews, real stock and a normal minimum order, in Eldorado's own (recommended) order
+  const ok = offers.map((x) => ({ per1k: (x.offer?.pricePerUnitInUSD?.amount || 0) * 1000, seller: x.user?.username || "", reviews: x.userOrderInfo?.ratingCount || 0,
+    rating: x.userOrderInfo?.reviewScore, stock: x.offer?.quantity || 0, min: x.offer?.minQuantity || 0 }))
+    .filter((o) => o.per1k > 0 && o.reviews >= 50 && o.stock >= 5000 && o.min <= 20000);
+  const round = (v) => Math.round(v * 100) / 100;
+  const byPrice = [...ok].sort((a, b) => a.per1k - b.per1k);
+  const cheapest = byPrice[0] ? { per1k: round(byPrice[0].per1k), seller: byPrice[0].seller, reviews: byPrice[0].reviews,
+    rating: byPrice[0].rating ? Math.round(byPrice[0].rating * 10) / 10 : null, offers: ok.length } : null;
+  const url = "https://www.eldorado.gg/buy-robux/g/70-0-0";
+  if (unit > 0) {
+    const fb = best.userOrderInfo?.reviewScore ?? best.userOrderInfo?.feedbackScore;
+    return { per1k: unit * 1000, url, seller: best.user?.username, rating: fb ? Math.round(fb * 10) / 10 : null, note: "Eldorado's recommended offer", cheapest };
+  }
+  // no featured offer: the median of the first 5 good sellers in Eldorado's recommended order
+  const top = ok.slice(0, 5).sort((a, b) => a.per1k - b.per1k);
+  if (!top.length) return null;
+  const mid = top[top.length >> 1];
+  return { per1k: mid.per1k, url, seller: mid.seller, rating: mid.rating ? Math.round(mid.rating * 10) / 10 : null,
+    note: "middle of Eldorado's top 5 recommended sellers (no featured offer right now)", cheapest };
 }
 
 async function g2g() {

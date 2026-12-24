@@ -26,8 +26,8 @@ export function robuxPer1k(s) {
   if (s.src === "custom") return Number(s.custom) || null;
   const list = currencyPrices().prices.robux || [];
   const eld = list.find((r) => r.market === "Eldorado");
-  if (s.src === "Eldorado") return eld?.per1k ?? null;
-  if (s.src === "eldoCheap") return eld?.cheapest?.per1k ?? eld?.per1k ?? null;
+  if (s.src === "Eldorado" && eld) return eld.per1k;
+  if (s.src === "eldoCheap" && eld) return eld.cheapest?.per1k ?? eld.per1k;
   const all = [...list.map((r) => r.per1k), eld?.cheapest?.per1k].filter((v) => v > 0); // "lowest": every marketplace
   return all.length ? Math.min(...all) : null;
 }
