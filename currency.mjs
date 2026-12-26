@@ -41,6 +41,9 @@ async function eldorado() {
   if (Date.now() - fromBooster > 2 * 3600 * 1000) { const x = await readEldoradoRobux(); if (x) put("Eldorado", "robux", x); }
 }
 
+const MAX_OVER_CHEAPEST = 2;
+const believable = (per1k, cheapest) => !(cheapest?.per1k > 0) || per1k <= cheapest.per1k * MAX_OVER_CHEAPEST;
+
 // Robux on Eldorado: the offer Eldorado recommends (top of its Robux page), plus the cheapest seller
 // with 50+ reviews, real stock and a normal minimum order. Eldorado picks the recommended offer per
 // visitor country, so the PC booster reads this from the owner's own connection (what they see) and
@@ -65,7 +68,8 @@ export async function readEldoradoRobux(getJson = eldoradoJson) {
   const cheapest = byPrice[0] ? { per1k: round(byPrice[0].per1k), seller: byPrice[0].seller, reviews: byPrice[0].reviews,
     rating: byPrice[0].rating ? Math.round(byPrice[0].rating * 10) / 10 : null, offers: ok.length } : null;
   const url = "https://www.eldorado.gg/buy-robux/g/70-0-0";
-  if (unit > 0) {
+  // a featured offer far above the good sellers (seen: $60 per 1,000 against $5) isn't the Robux price
+  if (unit > 0 && believable(unit * 1000, cheapest)) {
     const fb = best.userOrderInfo?.reviewScore ?? best.userOrderInfo?.feedbackScore;
     return { per1k: unit * 1000, url, seller: best.user?.username, rating: fb ? Math.round(fb * 10) / 10 : null, note: "Eldorado's recommended offer", cheapest };
   }
@@ -74,7 +78,7 @@ export async function readEldoradoRobux(getJson = eldoradoJson) {
   if (!top.length) return null;
   const mid = top[top.length >> 1];
   return { per1k: mid.per1k, url, seller: mid.seller, rating: mid.rating ? Math.round(mid.rating * 10) / 10 : null,
-    note: "middle of Eldorado's top 5 recommended sellers (no featured offer right now)", cheapest };
+    note: "middle of Eldorado's top 5 recommended sellers (no usable featured offer right now)", cheapest };
 }
 
 async function g2g() {
@@ -125,6 +129,8 @@ export function currencyPrices() {
   const out = {};
   for (const c of Object.keys(CURRENCIES)) {
     out[c] = Object.entries(data.markets).map(([market, cur]) => cur[c] && { market, ...cur[c] })
+      // same check for a price already saved or sent by a booster that hasn't been restarted yet
+      .map((e) => (e && !believable(e.per1k, e.cheapest) ? { ...e, per1k: e.cheapest.per1k, seller: e.cheapest.seller, rating: e.cheapest.rating, note: "cheapest seller with 50+ reviews (the recommended offer's price looked wrong)" } : e))
       .filter((e) => e && Date.now() - Date.parse(e.at) < MAX_AGE_MS).sort((a, b) => a.per1k - b.per1k);
   }
   return { currencies: CURRENCIES, prices: out };

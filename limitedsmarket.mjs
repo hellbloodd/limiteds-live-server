@@ -8,6 +8,7 @@
 import { readRow, writeMm2Row, supabaseConfig } from "./mm2-values.mjs";
 import { registerMarket, words } from "./markets.mjs";
 import { putCurrency } from "./currency.mjs";
+import { recordLimiteds, limitedStats } from "./limited-history.mjs";
 
 const SITE = "https://limitedsmarket.com";
 const UA = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", Accept: "application/json,text/html" };
@@ -66,7 +67,7 @@ async function fetchMarketInfo() {
   if (!r.ok) throw new Error(`routility ${r.status}`);
   const map = {}, names = {};
   for (const it of (await r.json()).items || []) {
-    const info = { best: it.bestPrice > 0 ? it.bestPrice : null, demand: it.demand || null, trend: it.trend || null };
+    const info = { rap: it.rap > 0 ? it.rap : null, best: it.bestPrice > 0 ? it.bestPrice : null, demand: it.demand || null, trend: it.trend || null, projected: !!it.projected };
     map[it.id] = info;
     const k = nameKey(it.name); names[k] = k in names ? null : info;
   }
@@ -169,10 +170,13 @@ async function rebuild() {
     fetchRap().catch((e) => { console.warn(`Limiteds RAP failed: ${e.message}`); return null; }),
     fetchMarketInfo().catch((e) => { console.warn(`Limiteds sale prices (RoUtility) failed: ${e.message}`); return null; }),
   ]);
+  if (info) await recordLimiteds(info.map).catch((e) => console.warn(`Limited history failed: ${e.message}`));
   for (const l of limiteds) {
     if (rap) l.rap = rap.map[l.assetId] ?? rap.names[nameKey(l.name)] ?? null;
     const m = info && (info.map[l.assetId] ?? info.names[nameKey(l.name)]);
-    if (m) { l.best = m.best; l.demand = m.demand; }
+    // Adurite never says when an item is projected, so RoUtility's flag counts for every marketplace
+    if (m) { l.best = m.best; l.demand = m.demand; l.trend = m.trend; l.projected = l.projected || m.projected; }
+    l.hist = limitedStats(l.assetId);
     l.sell = sellPrice(l);
   }
   // Adurite limiteds without a RAP can't be priced (there are thousands), so they're left out

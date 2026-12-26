@@ -7,10 +7,11 @@ import { onLimiteds } from "./limitedsmarket.mjs";
 import { currencyPrices } from "./currency.mjs";
 import { post, SITE } from "./deals.mjs";
 import { notifyPhones } from "./push.mjs";
+import { limitedSignal, demandRank } from "./limited-signal.js";
 
 export const DEFAULTS = { on: true, minPct: 20, minUsd: 2, maxPrice: 300, tax: 30, bonus: 20, fee: 0, sellAt: 100, src: "Eldorado", custom: 4.3,
-  skipProjected: true, minDemand: "any" };
-const DEMAND = ["Terrible", "Low", "Normal", "High", "Very High"]; // RoUtility's words, worst to best ("Rare" counts as Normal)
+  skipProjected: true, minDemand: "any", target: 20, buyOnly: false };
+const DEMAND = ["Low", "Normal", "High", "Very High"]; // choices for "min demand"
 const MAX_PER_ROUND = 5; // never flood Discord
 let state = null; // { settings, fired: { listingId: timestamp }, seeded }
 
@@ -38,7 +39,7 @@ export function payback(l, s, per1k) {
   const back = robux / 1000 * per1k * (1 - s.fee / 100);
   return { robux, back, profit: back - l.usd, pct: (back - l.usd) / l.usd * 100 };
 }
-const demandOk = (l, s) => s.minDemand === "any" || DEMAND.indexOf(l.demand === "Rare" ? "Normal" : l.demand) >= DEMAND.indexOf(s.minDemand);
+const demandOk = (l, s) => s.minDemand === "any" || demandRank(l.demand) >= demandRank(s.minDemand);
 export function isGood(l, s, per1k) {
   const p = payback(l, s, per1k);
   return !!p && l.usd <= s.maxPrice && p.pct >= s.minPct && p.profit >= s.minUsd && !(s.skipProjected && l.projected) && demandOk(l, s) ? p : null;
@@ -56,10 +57,11 @@ async function check(limiteds) {
   const newMarkets = [...new Set(limiteds.map((l) => l.market || "LimitedsMarket"))].filter((m) => !state.markets.includes(m));
   if (newMarkets.length) { for (const l of limiteds) if (newMarkets.includes(l.market)) state.fired[l.id] = Date.now(); state.markets.push(...newMarkets); await save(); }
   if (!s.on || !per1k) return;
-  const hits = limiteds.filter((l) => !state.fired[l.id]).map((l) => ({ l, p: isGood(l, s, per1k) })).filter((x) => x.p)
+  const hits = limiteds.filter((l) => !state.fired[l.id]).map((l) => ({ l, p: isGood(l, s, per1k), sig: limitedSignal(l, s, per1k) }))
+    .filter((x) => x.p && (!s.buyOnly || x.sig?.signal === "BUY"))
     .sort((a, b) => b.p.profit - a.p.profit);
   for (const { l } of hits) state.fired[l.id] = Date.now();
-  for (const { l, p } of hits.slice(0, MAX_PER_ROUND)) {
+  for (const { l, p, sig } of hits.slice(0, MAX_PER_ROUND)) {
     const sold = l.sell === l.best && l.best < l.rap ? `cheapest copy on sale ${fmtR(l.best)} (RAP ${fmtR(l.rap)})` : `RAP ${fmtR(l.rap)}`;
     await post({
       username: "Agony Values limited alert",
@@ -70,26 +72,28 @@ async function check(limiteds) {
           { name: "Price", value: `$${l.usd.toFixed(2)} on ${l.market || "LimitedsMarket"}${l.cardUsd && l.cardUsd > l.usd ? ` (card $${l.cardUsd.toFixed(2)})` : ""}`, inline: true },
           { name: "Sells for", value: sold, inline: true },
           { name: "Demand", value: l.demand || "—", inline: true },
+          ...(sig ? [{ name: "Signal", value: `${ICON[sig.signal]} **${sig.signal}**${sig.maxUsd > 0 ? ` · pay at most $${sig.maxUsd.toFixed(2)}` : ""}\n${sig.reasons.join(" · ")}`, inline: false }] : []),
           { name: "How it pays", value: `${fmtR(l.sell * s.sellAt / 100)} R$ → ${fmtR(p.robux)} R$ to sell after ${s.tax}% tax, +${s.bonus}% gamepass → $${per1k.toFixed(2)}/1k`, inline: false },
           { name: "Links", value: `[Buy on ${l.market || "LimitedsMarket"}](${l.url}) · [All limiteds](${SITE}/limiteds)`, inline: false },
         ],
         timestamp: new Date().toISOString(),
       }],
     }).catch(() => {});
-    notifyPhones({ title: `🎩 ${l.name} — +$${p.profit.toFixed(2)} (${Math.round(p.pct)}%)`, body: `$${l.usd.toFixed(2)} on ${l.market || "LimitedsMarket"} → about $${p.back.toFixed(2)} back`,
+    notifyPhones({ title: `${sig ? `${ICON[sig.signal]} ${sig.signal}` : "🎩"} ${l.name} — +$${p.profit.toFixed(2)} (${Math.round(p.pct)}%)`, body: `$${l.usd.toFixed(2)} on ${l.market || "LimitedsMarket"} → about $${p.back.toFixed(2)} back${sig?.maxUsd > 0 ? ` · max $${sig.maxUsd.toFixed(2)}` : ""}`,
       url: l.url, image: l.image, tag: `limited-${l.id}` }).catch(() => {});
   }
   if (hits.length || !state.seeded) await save();
 }
+const ICON = { BUY: "🟢", WAIT: "🟡", AVOID: "🔴" };
 const fmtR = (n) => Math.round(n).toLocaleString("en-US");
 
 export async function getLimitedAlerts() { await load(); return { settings: state.settings, defaults: DEFAULTS, alerted: Object.keys(state.fired).length }; }
 export async function setLimitedAlerts(b) {
   await load();
   const s = { ...state.settings };
-  for (const k of ["minPct", "minUsd", "maxPrice", "tax", "bonus", "fee", "sellAt", "custom"]) if (b?.[k] != null && Number.isFinite(Number(b[k]))) s[k] = Math.max(0, Number(b[k]));
-  for (const k of ["on", "skipProjected"]) if (typeof b?.[k] === "boolean") s[k] = b[k];
-  if (["Eldorado", "lowest", "custom"].includes(b?.src)) s.src = b.src;
+  for (const k of ["minPct", "minUsd", "maxPrice", "tax", "bonus", "fee", "sellAt", "custom", "target"]) if (b?.[k] != null && Number.isFinite(Number(b[k]))) s[k] = Math.max(0, Number(b[k]));
+  for (const k of ["on", "skipProjected", "buyOnly"]) if (typeof b?.[k] === "boolean") s[k] = b[k];
+  if (["Eldorado", "eldoCheap", "lowest", "custom"].includes(b?.src)) s.src = b.src;
   if (b?.minDemand === "any" || DEMAND.includes(b?.minDemand)) s.minDemand = b.minDemand;
   state.settings = s;
   await save();

@@ -16,6 +16,7 @@ import { startU7, u7Status, u7RefreshNow } from "./u7buy.mjs";
 import { startRemoteMarkets, receiveMarket, remoteMarketStatus } from "./remote-markets.mjs";
 import { startCurrency, refreshCurrency, receiveCurrency, currencyPrices } from "./currency.mjs";
 import { startLimitedsMarket, limitedsMarket, receiveAduriteLimiteds } from "./limitedsmarket.mjs";
+import { limitedHistory, limitedHistoryStatus } from "./limited-history.mjs";
 import { startAlerts, listAlerts, addAlert, removeAlert } from "./alerts.mjs";
 import { startLimitedAlerts, getLimitedAlerts, setLimitedAlerts } from "./limited-alerts.mjs";
 import { startMarketHistory, marketHistory } from "./market-history.mjs";
@@ -114,7 +115,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (serveShared(req, res, parsedUrl.pathname)) return;
     // Phone app: installable (manifest + service worker + icons) with push notifications
-    const STATIC = { "/sw.js": ["sw.js", "text/javascript"], "/app.js": ["app.js", "text/javascript"], "/glass.css": ["glass.css", "text/css"], "/deals-tabs.js": ["deals-tabs.js", "text/javascript"], "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"] };
+    const STATIC = { "/sw.js": ["sw.js", "text/javascript"], "/app.js": ["app.js", "text/javascript"], "/glass.css": ["glass.css", "text/css"], "/limited-signal.js": ["limited-signal.js", "text/javascript"], "/deals-tabs.js": ["deals-tabs.js", "text/javascript"], "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"] };
     const icon = /^\/icons\/([a-z0-9-]+\.png)$/.exec(parsedUrl.pathname);
     if (STATIC[parsedUrl.pathname] || icon) {
       const [file, type] = STATIC[parsedUrl.pathname] || [`icons/${icon[1]}`, "image/png"];
@@ -169,6 +170,7 @@ const server = http.createServer(async (req, res) => {
     if (parsedUrl.pathname === "/ping") return sendJson(res, 200, { status: "awake", version: SERVER_VERSION });
     if (parsedUrl.pathname === "/api/currency") return sendJson(res, 200, currencyPrices());
     if (parsedUrl.pathname === "/api/limitedsmarket") return sendJson(res, 200, limitedsMarket());
+    if (parsedUrl.pathname === "/api/limited-history") { const id = parsedUrl.searchParams.get("id") || ""; return sendJson(res, 200, { ...limitedHistoryStatus(), id, points: id ? await limitedHistory(id) : [] }); }
     if (parsedUrl.pathname === "/api/seasons") {
       const items = (await (await fetch(`http://127.0.0.1:${PORT}/api/mm2`)).json().catch(() => ({ items: [] }))).items || [];
       return sendJson(res, 200, seasonsReport(items));
