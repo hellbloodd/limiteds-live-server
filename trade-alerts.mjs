@@ -36,6 +36,14 @@ async function refreshItems() {
 // what someone can trade right now: [{ id, n }]
 export const tradable = (inv) => (inv?.assetsField || []).map((x) => ({ id: String(x.asset_id), n: (x.amount || 1) - (x.uaids || []).filter((u) => u.on_hold).length })).filter((x) => x.n > 0);
 
+// RoUtility's first look at a player can mark free items as on hold; it's corrected a few seconds later
+async function inventory(id) {
+  const inv = await routility(`/web/inventory/${id}`);
+  if (!inv?.assetsField?.some((x) => x.uaids?.some((u) => u.on_hold))) return inv;
+  await new Promise((r) => setTimeout(r, 5000));
+  return routility(`/web/inventory/${id}`).catch(() => inv);
+}
+
 // price history: too new, falling, spiked or hardly sold = not something to trade a good limited for
 const histories = new Map();
 export function judge(points, item, now = Date.now() / 1000) {
@@ -90,7 +98,7 @@ async function round() {
     const s = state.settings;
     if (!s.on) { last = { ...last, note: "Off" }; return; }
     await refreshItems();
-    const mine = tradable(await routility(`/web/inventory/${s.robloxId}`)).map((x) => items[x.id]).filter((i) => i?.value > 0 && i.usd > 0);
+    const mine = tradable(await inventory(s.robloxId)).map((x) => items[x.id]).filter((i) => i?.value > 0 && i.usd > 0);
     let posters = 0, sent = 0, ads = 0;
     for (const [k, at] of checked) if (Date.now() - at > 3600e3) checked.delete(k);
     for (const [k, at] of Object.entries(state.sent)) if (Date.now() - at > 2 * DAY * 1000) delete state.sent[k];
@@ -102,7 +110,7 @@ async function round() {
         if (!/^\d+$/.test(uid) || uid === s.robloxId || checked.has(key) || posters >= MAX_POSTERS || sent >= MAX_SENT) continue;
         posters++; checked.set(key, Date.now());
         try {
-          const best = await firstSound(proposals(m, ad, tradable(await routility(`/web/inventory/${uid}`)), items, s));
+          const best = await firstSound(proposals(m, ad, tradable(await inventory(uid)), items, s));
           const tag = best && `${key}|${best.list.map((i) => i.id).sort()}`;
           if (!best || state.sent[tag]) continue;
           state.sent[tag] = Date.now(); sent++;
