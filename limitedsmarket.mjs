@@ -28,41 +28,24 @@ const getJson = async (path) => {
   return r.json();
 };
 
-// live RAP (recent average price) of every Roblox limited: Rolimons, or RoUtility if Rolimons fails.
-// LimitedsMarket's "Value/RAP" is the Rolimons *value*, which can be far above what it actually sells for.
-// LimitedsMarket lists some faces under their "Head" version's id, which no RAP site knows: those are
+// LimitedsMarket lists some faces under their "Head" version's id, which RoUtility doesn't know: those are
 // matched by name instead (only names that belong to a single limited).
-let rapCache = { at: 0, map: {}, names: {}, source: null };
 const nameKey = (n) => String(n || "").trim().toLowerCase();
-function addName(names, name, rap) { const k = nameKey(name); names[k] = k in names ? null : rap; }
-async function fetchRap() {
-  if (Date.now() - rapCache.at < 10 * 60 * 1000 && Object.keys(rapCache.map).length) return rapCache;
-  try {
-    const r = await fetch("https://api.rolimons.com/items/v2/itemdetails", { headers: UA, signal: AbortSignal.timeout(30000) });
-    const j = r.ok ? await r.json() : null;
-    if (!j?.success || !j.items) throw new Error(`rolimons ${r.status}`);
-    const map = {}, names = {};
-    for (const [id, a] of Object.entries(j.items)) if (a[2] > 0) { map[id] = a[2]; addName(names, a[0], a[2]); } // [name, acronym, rap, value, ...]
-    if (Object.keys(map).length < 500) throw new Error("rolimons: too few items");
-    rapCache = { at: Date.now(), map, names, source: "Rolimons" };
-  } catch (e) {
-    console.warn(`RAP from Rolimons failed (${e.message}), trying RoUtility`);
-    const r = await fetch("https://routility.io/api/public/items", { headers: UA, signal: AbortSignal.timeout(60000) });
-    if (!r.ok) throw new Error(`routility ${r.status}`);
-    const map = {}, names = {};
-    for (const it of (await r.json()).items || []) if (it.rap > 0) { map[it.id] = it.rap; addName(names, it.name, it.rap); }
-    if (Object.keys(map).length < 500) throw new Error("routility: too few items");
-    rapCache = { at: Date.now(), map, names, source: "RoUtility" };
-  }
-  return rapCache;
-}
 
-// What a limited really sells for right now, from RoUtility: the cheapest copy for sale on Roblox
+// What a limited really sells for right now, from RoUtility: its live RAP, the cheapest copy for sale on Roblox
 // ("bestPrice") and how wanted it is ("demand"). RAP is an average of past sales, so a few big sales
 // can lift it above what anyone pays today; the Limiteds page sells at the lower of the two.
 let marketCache = { at: 0, map: {}, names: {} };
+// RoUtility is the only source, so if it's down the last answer is kept for up to 3 hours.
+async function marketInfo() {
+  if (Date.now() - marketCache.at < 10 * 60 * 1000) return marketCache;
+  try { return await fetchMarketInfo(); } catch (e) {
+    if (Date.now() - marketCache.at > 3 * 3600e3) throw e;
+    console.warn(`RoUtility prices failed (${e.message}), keeping the last ones`);
+    return marketCache;
+  }
+}
 async function fetchMarketInfo() {
-  if (Date.now() - marketCache.at < 10 * 60 * 1000 && Object.keys(marketCache.map).length) return marketCache;
   const r = await fetch("https://routility.io/api/public/items", { headers: UA, signal: AbortSignal.timeout(60000) });
   if (!r.ok) throw new Error(`routility ${r.status}`);
   const map = {}, names = {};
@@ -166,14 +149,11 @@ async function rebuild() {
   if (!lmList) lmList = (data.limiteds || []).filter((l) => (l.market || "LimitedsMarket") === "LimitedsMarket");
   const adu = data.adurite && Date.now() - Date.parse(data.adurite.at) < ADURITE_MAX_AGE ? data.adurite.list.map((l) => ({ ...l })) : [];
   const limiteds = [...lmList.map((l) => ({ ...l })), ...adu];
-  const [rap, info] = await Promise.all([
-    fetchRap().catch((e) => { console.warn(`Limiteds RAP failed: ${e.message}`); return null; }),
-    fetchMarketInfo().catch((e) => { console.warn(`Limiteds sale prices (RoUtility) failed: ${e.message}`); return null; }),
-  ]);
+  const info = await marketInfo().catch((e) => { console.warn(`Limiteds RAP and sale prices (RoUtility) failed: ${e.message}`); return null; });
   if (info) await recordLimiteds(info.map).catch((e) => console.warn(`Limited history failed: ${e.message}`));
   for (const l of limiteds) {
-    if (rap) l.rap = rap.map[l.assetId] ?? rap.names[nameKey(l.name)] ?? null;
     const m = info && (info.map[l.assetId] ?? info.names[nameKey(l.name)]);
+    if (info) l.rap = m?.rap ?? null;
     // Adurite never says when an item is projected, so RoUtility's flag counts for every marketplace
     if (m) { l.best = m.best; l.demand = m.demand; l.trend = m.trend; l.projected = l.projected || m.projected; }
     l.hist = limitedStats(l.assetId);
@@ -181,7 +161,7 @@ async function rebuild() {
   }
   // Adurite limiteds without a RAP can't be priced (there are thousands), so they're left out
   const priced = limiteds.filter((l) => l.market !== "Adurite" || l.sell > 0);
-  data = { ...data, v: 1, at: new Date().toISOString(), limiteds: priced, rapSource: rap?.source || data.rapSource || null };
+  data = { ...data, v: 1, at: new Date().toISOString(), limiteds: priced, rapSource: "RoUtility" };
   for (const fn of listeners) await Promise.resolve(fn(priced)).catch((e) => console.warn(`Limited alerts failed: ${e.message}`));
 }
 async function refreshOthers() {
