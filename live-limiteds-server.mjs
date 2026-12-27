@@ -15,6 +15,7 @@ import { startG2g, g2gStatus, g2gRefreshNow } from "./g2g.mjs";
 import { startU7, u7Status, u7RefreshNow } from "./u7buy.mjs";
 import { startRemoteMarkets, receiveMarket, remoteMarketStatus } from "./remote-markets.mjs";
 import { startCurrency, refreshCurrency, receiveCurrency, currencyPrices } from "./currency.mjs";
+import { startLimitedsTrade, limitedsTrade } from "./limiteds-trade.mjs";
 import { startLimitedsMarket, limitedsMarket, receiveAduriteLimiteds } from "./limitedsmarket.mjs";
 import { limitedHistory, limitedHistoryStatus } from "./limited-history.mjs";
 import { startAlerts, listAlerts, addAlert, removeAlert } from "./alerts.mjs";
@@ -60,7 +61,7 @@ const SERVER_VERSION = "agony-values-2";
 // Public answers that are the same for everyone are kept (already compressed) for a short while, so
 // a page load doesn't rebuild and re-gzip several MB each time. Owner-only routes are never cached.
 const SHARED_TTL = { "/api/mm2": 30e3, "/api/bladeball": 30e3, "/api/adoptme": 30e3, "/api/stealabrainrot": 30e3, "/api/trade-items": 60e3,
-  "/api/seasons": 300e3, "/api/flips": 30e3, "/api/dashboard": 60e3, "/api/currency": 30e3, "/api/item-search": 60e3, "/api/sale-movers": 120e3, "/api/market-deals": 120e3, "/api/second-values": 300e3, "/api/limitedsmarket": 60e3 };
+  "/api/seasons": 300e3, "/api/flips": 30e3, "/api/dashboard": 60e3, "/api/currency": 30e3, "/api/item-search": 60e3, "/api/sale-movers": 120e3, "/api/market-deals": 120e3, "/api/second-values": 300e3, "/api/limitedsmarket": 60e3, "/api/limiteds-trade": 60e3 };
 const shared = new Map(); // url -> { t, ttl, status, text, gz, etag }
 const BASE_HEADERS = { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json; charset=utf-8" };
 
@@ -169,6 +170,7 @@ const server = http.createServer(async (req, res) => {
     if (parsedUrl.pathname === "/api/status") return sendJson(res, 200, { ...updaterStatus(), eldorado: eldoradoBudget(), markets: { G2G: g2gStatus(), U7BUY: u7Status(), ...remoteMarketStatus() }, sniper: { ...sniperStatus(), recent: undefined }, recentErrors, pricesSaved: savedPriceTimes() });
     if (parsedUrl.pathname === "/ping") return sendJson(res, 200, { status: "awake", version: SERVER_VERSION });
     if (parsedUrl.pathname === "/api/currency") return sendJson(res, 200, currencyPrices());
+    if (parsedUrl.pathname === "/api/limiteds-trade") return sendJson(res, 200, limitedsTrade());
     if (parsedUrl.pathname === "/api/limitedsmarket") return sendJson(res, 200, limitedsMarket());
     if (parsedUrl.pathname === "/api/limited-history") { const id = parsedUrl.searchParams.get("id") || ""; return sendJson(res, 200, { ...limitedHistoryStatus(), id, points: id ? await limitedHistory(id) : [] }); }
     if (parsedUrl.pathname === "/api/seasons") {
@@ -299,6 +301,7 @@ if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
   startU7(PORT);
   startRemoteMarkets(); // GameBoost / Itemku, sent by the PC booster
   startCurrency(); // Blade Ball tokens and Robux on every marketplace
+  startLimitedsTrade(); // Limiteds trade page: RoUtility's confirmed trades + trade ads
   startLimitedsMarket(); // LimitedsMarket: limiteds (Limiteds page), in-game items, Robux
   startAlerts(PORT); // the owner's price alerts
   startLimitedAlerts(); // good LimitedsMarket limiteds -> Discord + phone
