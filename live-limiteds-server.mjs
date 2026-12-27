@@ -15,7 +15,7 @@ import { startG2g, g2gStatus, g2gRefreshNow } from "./g2g.mjs";
 import { startU7, u7Status, u7RefreshNow } from "./u7buy.mjs";
 import { startRemoteMarkets, receiveMarket, remoteMarketStatus } from "./remote-markets.mjs";
 import { startCurrency, refreshCurrency, receiveCurrency, currencyPrices } from "./currency.mjs";
-import { startLimitedsTrade, limitedsTrade } from "./limiteds-trade.mjs";
+import { startLimitedsTrade, limitedsTrade, receiveLimitedsTrade } from "./limiteds-trade.mjs";
 import { startLimitedsMarket, limitedsMarket, receiveAduriteLimiteds } from "./limitedsmarket.mjs";
 import { limitedHistory, limitedHistoryStatus } from "./limited-history.mjs";
 import { startAlerts, listAlerts, addAlert, removeAlert } from "./alerts.mjs";
@@ -155,6 +155,7 @@ const server = http.createServer(async (req, res) => {
       if (parsedUrl.pathname === "/api/booster/full" && req.method === "GET") return sendJson(res, 200, boosterTakeFull() || { game: null });
       let body = ""; for await (const c of req) { body += c; if (body.length > 30e6) break; }
       if (parsedUrl.pathname === "/api/booster/currency") { let b = {}; try { b = JSON.parse(body); } catch { /* bad body */ } return sendJson(res, 200, await receiveCurrency(b.markets)); }
+      if (parsedUrl.pathname === "/api/booster/routility") { let b = null; try { b = JSON.parse(body); } catch { /* bad body */ } return sendJson(res, 200, await receiveLimitedsTrade(b)); }
       if (parsedUrl.pathname === "/api/booster/adurite") { // Adurite limiteds + in-game items (booster's browser)
         let b = {}; try { b = JSON.parse(body); } catch { /* bad body */ }
         const out = {};

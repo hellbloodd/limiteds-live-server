@@ -80,6 +80,24 @@ const FULL = {
 };
 let fullRunning = false;
 // A whole game's price refresh handed over by the server (runs alongside the item checks).
+// RoUtility: confirmed trades, trade ads and prices for the Limiteds trade page (plain requests, no browser)
+const ROU_MS = 5 * 60 * 1000;
+let rouRunning = false, rouAt = 0, rouFails = 0, rouSent = 0;
+async function runRoutility() {
+  rouRunning = true; rouAt = Date.now();
+  try {
+    const { readLimitedsTrade } = await import("./limiteds-trade.mjs");
+    const r = await readLimitedsTrade();
+    if (r) {
+      const out = await api("/api/booster/routility", r);
+      if (out?.error) throw new Error(out.error);
+      if (rouSent++ % 12 === 0) console.log(`\n${new Date().toLocaleTimeString()}  RoUtility: ${r.trades} confirmed trades, ${r.adsRead} ads read, ${r.ads.length} good ones sent.`);
+    }
+    rouFails = 0;
+  } catch (e) { if (++rouFails <= 3 || rouFails % 20 === 0) console.log(`\nRoUtility failed: ${e.message}`); }
+  finally { rouRunning = false; }
+}
+
 async function runFull() {
   fullRunning = true;
   try {
@@ -119,6 +137,7 @@ for (;;) {
   try { work = await api(`/api/booster/work?max=${PARALLEL * 6}`); }
   catch (e) { console.log(`Can't reach the site (${e.message}) - retrying in 15 s.`); await sleep(15000); continue; }
   if (work.full && !fullRunning) runFull();
+  if (!rouRunning && Date.now() - rouAt >= ROU_MS) runRoutility();
   if (!aduRunning && (Date.now() - aduLimAt >= ADU_LIM_MS || Date.now() - aduItemsAt >= ADU_ITEMS_MS)) runAdurite();
   // browserScan: the on/off switch on the site's Status page (off = no Chrome pages at all)
   if (work.browserScan === false) {

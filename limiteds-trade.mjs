@@ -28,6 +28,7 @@ let items = {};             // id -> { id, name, thumb, value, rap, demand, tren
 const trades = new Map();   // trade id -> { ts, a: [[id, worth, valued]], b }
 let weekRead = false;       // the whole week has been read once
 const ads = new Map();      // ad id -> raw ad (compact)
+let boostedAt = 0;          // when the PC booster last sent a reading
 let premiums = {};          // id -> { mid, lo, hi, n, ex }
 let result = { v: 1, at: null, tradesAt: null, trades: 0, overall: null, items: [], ads: [] };
 
@@ -41,6 +42,8 @@ async function refreshItems() {
   const list = (await get("/api/public/items")).items || [];
   if (list.length < 500) throw new Error("RoUtility: too few items");
   items = Object.fromEntries(list.map((i) => [String(i.id), { id: String(i.id), name: i.name, thumb: i.thumb || "", value: i.value || 0, rap: i.rap || 0,
+    usd: i.usd > 0 ? i.usd : 0, est: !(i.value > 0) && i.priceBasis !== "usd", // est: no value, so RoUtility only multiplies the RAP (valued ones match real listings)
+   
     demand: i.demand || null, trend: i.trend || null, projected: !!i.projected || i.status === "manipulated" || i.status === "suspicious" }]));
 }
 
@@ -93,7 +96,7 @@ function workOutPremiums() {
 }
 
 async function refreshAds() {
-  const pages = ads.size ? 4 : 20;
+  const pages = ads.size ? 4 : 40;
   for (let page = 0; page < pages; page++) {
     const j = await get(`/api/ads?page=${page}`);
     for (const a of j.ads || []) ads.set(a.id, { id: a.id, user: a.roblox_username || a.poster_name || "?", uid: String(a.roblox_id || ""), ts: a.created_at, note: String(a.note || "").slice(0, 120),
@@ -116,16 +119,21 @@ export function scoreAd(a, items, premiums) {
   if (get.reduce((n, x) => n + x.value, 0) < getWorth * 0.7) return null; // mostly items without a real value
   const normal = give.length === 1 && get.length > 1 ? premiums[give[0].id]?.mid ?? TYPICAL
     : give.length > 1 && get.length === 1 ? 1 / (premiums[get[0].id]?.mid ?? TYPICAL) : 1;
+  const dollars = (l) => l.reduce((n, x) => n + x.usd, 0);
+  const giveUsd = dollars(give), getUsd = dollars(get);
+  const usdKnown = !a.wantRobux && !a.offerRobux && [...give, ...get].every((x) => x.usd > 0 && !(x.value && x.est));
   const ratio = getWorth / giveWorth, edge = ratio / normal - 1;
   return { id: a.id, user: a.user, uid: a.uid, ts: a.ts, note: a.note, give: give.map((x) => x.id), get: get.map((x) => x.id), giveRobux: a.wantRobux, getRobux: a.offerRobux,
-    giveWorth: Math.round(giveWorth), getWorth: Math.round(getWorth), ratio: round3(ratio), normal: round3(normal), edge: round3(edge) };
+    giveWorth: Math.round(giveWorth), getWorth: Math.round(getWorth), ratio: round3(ratio), normal: round3(normal), edge: round3(edge),
+    usdRatio: usdKnown ? round3(getUsd / giveUsd) : null };
 }
 
 function build(overall) {
+  if (Date.now() - boostedAt < 15 * 60e3) return;
   const seen = new Set(), good = [];
   for (const a of [...ads.values()].sort((x, y) => y.ts - x.ts)) {
     const s = scoreAd(a, items, premiums);
-    if (!s || s.edge < -0.03 || s.edge > TOO_GOOD) continue;
+    if (!s || s.edge > TOO_GOOD || (s.edge < -0.03 && !(s.usdRatio >= 1.02))) continue; // good in value, or in $
     const key = `${s.uid}|${[...s.give].sort()}|${[...s.get].sort()}`; // the same ad gets reposted all day
     if (seen.has(key)) continue;
     seen.add(key); good.push(s);
@@ -138,27 +146,47 @@ function build(overall) {
 
 export const limitedsTrade = () => result;
 
+const isResult = (r) => r && r.v === 1 && Array.isArray(r.items) && r.items.length > 300 && Array.isArray(r.ads) && r.trades > 1000 && Date.parse(r.at) > 0;
+let savedAt = 0;
+async function save() {
+  if (!supabaseConfig() || Date.now() - savedAt < TRADES_MS) return; // enough for a restart
+  savedAt = Date.now();
+  await writeMm2Row("limiteds_trade", { ...result, premiums }).catch(() => {});
+}
+// the PC booster reads RoUtility too and sends what it worked out
+export async function receiveLimitedsTrade(body) {
+  if (!isResult(body)) return { error: "bad data" };
+  premiums = Object.fromEntries(body.items.filter((i) => i.p).map((i) => [i.id, i.p]));
+  result = { ...body, from: "PC booster" }; boostedAt = Date.now();
+  await save();
+  return { ok: true, trades: body.trades, ads: body.ads.length };
+}
+
+// one reading: items and trades when they're old enough, the ads every time
+let overall = null, busy = false, itemsAt = 0, tradesAt = 0;
+export async function readLimitedsTrade() {
+  if (busy) return null;
+  busy = true;
+  const run = async (what, fn) => { try { await fn(); return true; } catch (e) { console.warn(`Limiteds trade (${what}) failed: ${e.message}`); return false; } };
+  try {
+    if (Date.now() - itemsAt > ITEMS_MS && await run("items", refreshItems)) itemsAt = Date.now();
+    if (!Object.keys(items).length) return null;
+    if (Date.now() - tradesAt > TRADES_MS && await run("trades", refreshTrades)) { tradesAt = Date.now(); overall = workOutPremiums(); }
+    await run("ads", refreshAds);
+    build(overall);
+    return weekRead ? result : null;
+  } finally { busy = false; }
+}
+
 export function startLimitedsTrade() {
-  const run = async (what, fn) => { try { await fn(); } catch (e) { console.warn(`Limiteds trade (${what}) failed: ${e.message}`); } };
-  let overall = null, busy = false, itemsAt = 0, tradesAt = 0;
   const tick = async () => {
-    if (busy) return;
-    busy = true;
-    try {
-      if (Date.now() - itemsAt > ITEMS_MS) await run("items", async () => { await refreshItems(); itemsAt = Date.now(); });
-      if (!Object.keys(items).length) return;
-      let readTrades = false;
-      if (Date.now() - tradesAt > TRADES_MS) await run("trades", async () => { await refreshTrades(); tradesAt = Date.now(); readTrades = true; });
-      if (readTrades) overall = workOutPremiums();
-      await run("ads", refreshAds);
-      build(overall);
-      if (readTrades && supabaseConfig()) await writeMm2Row("limiteds_trade", { ...result, premiums }).catch(() => {});
-    } finally { busy = false; }
+    if (Date.now() - boostedAt < 15 * 60e3) return; // the booster does it: no need to ask RoUtility twice
+    if (await readLimitedsTrade()) await save();
   };
   (async () => {
     // the last saved answer shows straight after a restart, while the week of trades is read again
     if (supabaseConfig()) { const s = await readRow("limiteds_trade").catch(() => null); if (s?.v === 1) { premiums = s.premiums || {}; delete s.premiums; result = s; } }
-    setTimeout(tick, 20e3).unref();
+    setTimeout(tick, 90e3).unref(); // leaves the booster time to answer first
   })();
   setInterval(tick, ADS_MS).unref();
 }
