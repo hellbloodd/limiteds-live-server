@@ -35,6 +35,11 @@
   .legend-s { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-top:4px; }
   .legend-s span { display:flex; align-items:center; gap:6px; }
   .scan { margin-top:6px; }
+  .dc { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .dc > div { flex:1; min-width:150px; }
+  .dc button { min-width:104px; font:700 13px "Manrope", sans-serif; padding:9px 16px; border-radius:999px; cursor:pointer; color:#fff; background:rgba(255,92,138,.18); border:1px solid rgba(255,92,138,.6); }
+  .dc button.on { background:rgba(52,245,166,.16); border-color:rgba(52,245,166,.6); }
+  .dc button:disabled { opacity:.6; cursor:default; }
   .scan button { margin-left:6px; font:600 12px "Manrope", sans-serif; padding:5px 12px; border-radius:999px; cursor:pointer; background:rgba(139,92,246,.25); border:1px solid rgba(139,92,246,.6); color:#fff; }
 </style>
 <link rel="stylesheet" href="/glass.css">
@@ -65,6 +70,17 @@ const GAMES = ["MM2", "Blade Ball", "Adopt Me", "Steal a Brainrot"];
 const SOURCE = { "MM2": "supremevalues.com", "Blade Ball": "bbvalues.uk", "Adopt Me": "adoptmevalues.app", "Steal a Brainrot": "sabrvalues.com" };
 
 const ownerKey = (() => { try { return localStorage.getItem("ownerKey") || ""; } catch { return ""; } })();
+// Discord on/off for items and for limiteds (owner only)
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-dc]"); if (!b) return;
+  b.disabled = true; b.textContent = "Saving…";
+  const r = await fetch(`/api/discord-switch?kind=${b.dataset.dc}&on=${b.dataset.on}`, { method: "POST", headers: { "x-owner-key": ownerKey } }).catch(() => null);
+  if (!r?.ok) { b.textContent = r?.status === 401 ? "Wrong owner key" : "Failed, try again"; b.disabled = false; return; }
+  load();
+});
+const dcCard = (dc, kind, title, what) => { const on = dc[kind] !== false;
+  return `<div class="card dc"><div><b>${title}</b><div class="dim" style="font-size:12px">${what}</div></div>
+    <button type="button" class="${on ? "on" : ""}" data-dc="${kind}" data-on="${on ? 0 : 1}" aria-pressed="${on}" ${ownerKey ? "" : "disabled"} title="${ownerKey ? `Click to turn Discord ${on ? "off" : "on"}` : "Unlock with the owner key first"}">${on ? "● Online" : "○ Offline"}</button></div>`; };
 // Status page: switch the booster's browser scan on/off (owner only)
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("#scan-toggle"); if (!b) return;
@@ -75,9 +91,10 @@ document.addEventListener("click", async (e) => {
 });
 
 async function load() {
-  const [s, cur] = await Promise.all([
+  const [s, cur, dc] = await Promise.all([
     fetch("/api/status", { cache: "no-store" }).then((r) => r.json()).catch(() => null),
     fetch("/api/currency").then((r) => r.json()).catch(() => null),
+    fetch("/api/discord-switch", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
   if (!s) { document.getElementById("out").innerHTML = card("r", "Server", null, `<div class="m">The server didn't answer — it may be restarting (takes about a minute).</div>`); return; }
   const all = [];
@@ -125,6 +142,8 @@ async function load() {
   const bad = all.filter((l) => l === "r").length, late = all.filter((l) => l === "y").length;
   document.getElementById("out").innerHTML = `<div class="card summary"><i class="dot big ${overall}"></i><div><b>${overall === "g" ? "Everything is working" : overall === "y" ? `${late} source${late === 1 ? " is" : "s are"} late` : `${bad} source${bad === 1 ? " isn't" : "s aren't"} working`}</b>
       <div class="dim" style="font-size:12px">checked ${new Date().toLocaleTimeString()}${s.updating ? " · an update is running" : ""}</div></div></div>
+    ${dc ? `<div class="sec">Discord notifications</div><div class="lights">${dcCard(dc, "items", "🎮 Items", "MM2, Blade Ball, Adopt Me, Steal a Brainrot: snipes, deals, flips, movers, price alerts")}${dcCard(dc, "limiteds", "🎩 Limiteds", "Limited alerts")}</div>
+    <div class="dim" style="font-size:12px;margin-top:6px">Only Discord is affected: phone notifications and the site keep working.${ownerKey ? "" : ` To change them, unlock with your owner key on <a href="/alerts">Price alerts</a>.`}</div>` : ""}
     <div class="sec">Live tools</div><div class="lights">${sniper}${booster}${eldo}</div>
     <div class="sec">Values sites</div><div class="lights">${values.join("")}</div>
     <div class="sec">Eldorado prices</div><div class="lights">${prices.join("")}</div>

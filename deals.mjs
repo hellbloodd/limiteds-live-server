@@ -5,6 +5,7 @@
 // Already-alerted deals are remembered (Supabase row "deal_alerts") and only re-sent if the price
 // drops another 10% or a day has passed.
 import { readRow, writeMm2Row } from "./mm2-values.mjs";
+import { discordOn } from "./discord-switch.mjs";
 
 // DISCORD_WEBHOOK_URL, or any environment variable holding a Discord webhook link.
 const isWebhook = (v) => /^https:\/\/(\w+\.)?discord(app)?\.com\/api\/webhooks\//.test(String(v || "").trim());
@@ -31,7 +32,10 @@ let alerted = null; // { "Game|itemKey": { usd, at } }
 
 export const fmt = (n) => (n >= 100 ? Math.round(n).toLocaleString("en-US") : n >= 1 ? Number(n.toFixed(2)).toString() : Number(n.toPrecision(2)).toString());
 
-export async function post(body) {
+// kind: "items" or "limiteds" - nothing is sent while that switch is off on the Status page. Callers still
+// remember the alert as done, so switching it back on doesn't release a pile of old ones.
+export async function post(body, kind = "items") {
+  if (!(await discordOn(kind))) return;
   for (let attempt = 1; attempt <= 3; attempt++) {
     const res = await fetch(WEBHOOK, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (res.ok) return;
@@ -95,6 +99,7 @@ function embed(game, g, { item: i, times, typical }, test = false) {
 let lastTest = 0;
 export async function sendTestAlert(port) {
   if (!WEBHOOK) return { ok: false, error: "DISCORD_WEBHOOK_URL is not set on the server." };
+  if (!(await discordOn("items"))) return { ok: false, error: "Discord is switched off for items on the Status page." };
   if (Date.now() - lastTest < 10 * 60 * 1000) return { ok: false, error: "A test alert was sent less than 10 minutes ago." };
   lastTest = Date.now();
   let best = null;

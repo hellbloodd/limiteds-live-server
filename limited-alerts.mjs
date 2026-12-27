@@ -78,7 +78,7 @@ async function check(limiteds) {
         ],
         timestamp: new Date().toISOString(),
       }],
-    }).catch(() => {});
+    }, "limiteds").catch(() => {});
     notifyPhones({ title: `${sig ? `${ICON[sig.signal]} ${sig.signal}` : "🎩"} ${l.name} — +$${p.profit.toFixed(2)} (${Math.round(p.pct)}%)`, body: `$${l.usd.toFixed(2)} on ${l.market || "LimitedsMarket"} → about $${p.back.toFixed(2)} back${sig?.maxUsd > 0 ? ` · max $${sig.maxUsd.toFixed(2)}` : ""}`,
       url: l.url, image: l.image, tag: `limited-${l.id}` }).catch(() => {});
   }

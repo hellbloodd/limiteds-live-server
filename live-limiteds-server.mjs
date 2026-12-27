@@ -35,6 +35,7 @@ for (const level of ["error", "warn"]) {
   };
 }
 import { sendTestAlert } from "./deals.mjs";
+import { discordSwitches, setDiscordSwitch } from "./discord-switch.mjs";
 import { handleFlipsRequest, warmFlips, preloadFlips } from "./flips.mjs";
 import { handleToolsRequest, preloadItems, startPortfolioSnapshots } from "./tools.mjs";
 import { dashboard, warmDashboard, preloadDashboard } from "./dashboard.mjs";
@@ -142,6 +143,13 @@ const server = http.createServer(async (req, res) => {
       let body = ""; for await (const c of req) { body += c; if (body.length > 10000) break; }
       try { return sendJson(res, 200, { ok: true, phones: await addSubscription(JSON.parse(body)) }); }
       catch (e) { return sendJson(res, 400, { error: e.message }); }
+    }
+    // Discord on/off for items and for limiteds (Status page); anyone can read it, only the owner can change it
+    if (parsedUrl.pathname === "/api/discord-switch") {
+      if (req.method !== "POST") return sendJson(res, 200, await discordSwitches());
+      if (!isOwner(req)) return sendJson(res, 401, { error: "Wrong or missing owner key." });
+      try { return sendJson(res, 200, await setDiscordSwitch(parsedUrl.searchParams.get("kind"), parsedUrl.searchParams.get("on") === "1")); }
+      catch (e) { return sendJson(res, 500, { error: e.message }); }
     }
     // PC booster (booster.mjs): owner only
     if (parsedUrl.pathname.startsWith("/api/booster/")) {
