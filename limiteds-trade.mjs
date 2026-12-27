@@ -19,7 +19,7 @@ async function get(path) {
   for (let tries = 0; ; tries++) {
     const r = await fetch(SITE + path, { headers: HEADERS, signal: AbortSignal.timeout(60000) });
     if (r.ok) return r.json();
-    if (r.status !== 429 || tries >= 3) throw new Error(`RoUtility ${r.status}`);
+    if ((r.status !== 429 && r.status < 500) || tries >= 5) throw new Error(`RoUtility ${r.status}`);
     await sleep(1000 * Math.min(60, Number(r.headers.get("retry-after")) || 20));
   }
 }
@@ -140,7 +140,7 @@ function build(overall) {
   }
   good.sort((a, b) => b.edge - a.edge);
   const used = new Set(good.flatMap((a) => [...a.give, ...a.get]));
-  result = { ...result, v: 1, at: new Date().toISOString(), trades: trades.size || result.trades, overall: overall || result.overall, adsRead: ads.size, ads: good.slice(0, 150),
+  result = { ...result, v: 1, at: new Date().toISOString(), trades: weekRead ? trades.size : result.trades, overall: overall || result.overall, adsRead: ads.size, ads: good.slice(0, 150),
     items: Object.values(items).filter((i) => i.value > 0 || used.has(i.id)).map((i) => ({ ...i, p: premiums[i.id] || null })) };
 }
 
