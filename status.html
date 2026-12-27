@@ -142,7 +142,7 @@ async function load() {
   const bad = all.filter((l) => l === "r").length, late = all.filter((l) => l === "y").length;
   document.getElementById("out").innerHTML = `<div class="card summary"><i class="dot big ${overall}"></i><div><b>${overall === "g" ? "Everything is working" : overall === "y" ? `${late} source${late === 1 ? " is" : "s are"} late` : `${bad} source${bad === 1 ? " isn't" : "s aren't"} working`}</b>
       <div class="dim" style="font-size:12px">checked ${new Date().toLocaleTimeString()}${s.updating ? " · an update is running" : ""}</div></div></div>
-    ${dc ? `<div class="sec">Discord notifications</div><div class="lights">${dcCard(dc, "items", "🎮 Items", "MM2, Blade Ball, Adopt Me, Steal a Brainrot: snipes, deals, flips, movers, price alerts")}${dcCard(dc, "limiteds", "🎩 Limiteds", "Limited alerts")}</div>
+    ${dc ? `<div class="sec">Discord notifications</div><div class="lights">${dcCard(dc, "items", "🎮 Items", "MM2, Blade Ball, Adopt Me, Steal a Brainrot: snipes, deals, flips, movers, price alerts")}${dcCard(dc, "limiteds", "🎩 Limiteds", "Limited alerts and trade alerts")}</div>
     <div class="dim" style="font-size:12px;margin-top:6px">Only Discord is affected: phone notifications and the site keep working.${ownerKey ? "" : ` To change them, unlock with your owner key on <a href="/alerts">Price alerts</a>.`}</div>` : ""}
     <div class="sec">Live tools</div><div class="lights">${sniper}${booster}${eldo}</div>
     <div class="sec">Values sites</div><div class="lights">${values.join("")}</div>

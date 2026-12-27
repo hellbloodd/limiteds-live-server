@@ -24,6 +24,8 @@ async function get(path) {
   }
 }
 
+export { get as routility };
+
 let items = {};             // id -> { id, name, thumb, value, rap, demand, trend, projected }
 const trades = new Map();   // trade id -> { ts, a: [[id, worth, valued]], b }
 let weekRead = false;       // the whole week has been read once

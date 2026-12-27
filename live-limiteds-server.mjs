@@ -19,6 +19,7 @@ import { startLimitedsTrade, limitedsTrade, receiveLimitedsTrade } from "./limit
 import { startLimitedsMarket, limitedsMarket, receiveAduriteLimiteds } from "./limitedsmarket.mjs";
 import { limitedHistory, limitedHistoryStatus } from "./limited-history.mjs";
 import { startAlerts, listAlerts, addAlert, removeAlert } from "./alerts.mjs";
+import { startTradeAlerts, getTradeAlerts, setTradeAlerts } from "./trade-alerts.mjs";
 import { startLimitedAlerts, getLimitedAlerts, setLimitedAlerts } from "./limited-alerts.mjs";
 import { startMarketHistory, marketHistory } from "./market-history.mjs";
 import { startSeasons, seasonsReport, preloadSeasons } from "./seasons.mjs";
@@ -222,6 +223,14 @@ const server = http.createServer(async (req, res) => {
         }
       } catch (e) { return sendJson(res, 400, { error: e.message }); }
     }
+    if (parsedUrl.pathname === "/api/trade-alerts") {
+      if (!isOwner(req)) return sendJson(res, 401, { error: "Wrong or missing owner key." });
+      try {
+        if (req.method !== "POST") return sendJson(res, 200, await getTradeAlerts());
+        let body = ""; for await (const c of req) { body += c; if (body.length > 5000) break; }
+        return sendJson(res, 200, await setTradeAlerts(JSON.parse(body || "{}")));
+      } catch (e) { return sendJson(res, 400, { error: e.message }); }
+    }
     if (parsedUrl.pathname === "/api/limited-alerts") {
       if (!process.env.OWNER_KEY) return sendJson(res, 503, { error: "Set OWNER_KEY in Render's Environment first." });
       if (!isOwner(req)) return sendJson(res, 401, { error: "Wrong owner key." });
@@ -313,6 +322,7 @@ if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
   startLimitedsTrade(); // Limiteds trade page: RoUtility's confirmed trades + trade ads
   startLimitedsMarket(); // LimitedsMarket: limiteds (Limiteds page), in-game items, Robux
   startAlerts(PORT); // the owner's price alerts
+  startTradeAlerts(); // good trades for the owner's limiteds -> Discord + phone
   startLimitedAlerts(); // good LimitedsMarket limiteds -> Discord + phone
   startMoverAlerts(PORT);
   warmDeals(PORT); // Deals page data built in the background
