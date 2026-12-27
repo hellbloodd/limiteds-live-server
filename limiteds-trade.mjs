@@ -108,6 +108,40 @@ async function refreshAds() {
   for (const [id, a] of ads) if (a.ts < old) ads.delete(id);
 }
 
+// Proof that a limited really moves (PC booster only, it's about 200 requests): copies sold on Roblox per day
+// (read every 6 hours) and what buyers paid compared with its RAP over the last 24 hours.
+const HISTORY_MS = 6 * 3600e3;
+const sales = new Map(); // sale id -> { ts, id, r } - r: paid / RAP before the sale
+let evidence = {}, historyAt = 0, evidenceAt = 0;
+async function refreshSales() {
+  const full = !sales.size;
+  for (let page = 1; page <= 50; page++) {
+    const j = await get(`/web/sales/recent?limit=100&page=${page}`);
+    let known = 0;
+    for (const s of j.sales || []) { if (sales.has(s.id)) known++; else if (s.old_rap > 0 && s.sale > 0) sales.set(s.id, { ts: s.ts, id: String(s.asset_id), r: s.sale / s.old_rap }); }
+    if (!j.sales?.length || page >= (j.pages || 50) || (!full && known > 20)) break;
+    await sleep(900);
+  }
+  const old = Date.now() / 1000 - DAY;
+  for (const [id, s] of sales) if (s.ts < old) sales.delete(id);
+  if (Date.now() - historyAt > HISTORY_MS) {
+    const list = Object.values(items).filter((i) => i.value >= 4000 && !i.projected && ["Very High", "High", "Normal"].includes(i.demand));
+    let ok = 0;
+    for (const i of list) {
+      const j = await get(`/web/item-rap-history/${i.id}`).catch(() => null);
+      const days = (j?.datapoints || []).slice(0, -1).filter((d) => d.ts > Date.now() / 1000 - 8.5 * DAY).slice(-7); // the last day isn't over
+      const start = days.slice(0, 3).map((d) => d.rap).filter((r) => r > 0); // one day alone jumps around too much
+      if (days.length >= 5) { ok++; evidence[i.id] = { ...evidence[i.id], sold7: days.reduce((n, d) => n + (d.vol || 0), 0), rap7: start.length ? round3(i.rap / quantile(start, 0.5) - 1) : null }; }
+      await sleep(900);
+    }
+    if (ok > list.length / 2) historyAt = Date.now();
+  }
+  const by = {};
+  for (const s of sales.values()) (by[s.id] ||= []).push(s.r);
+  for (const [id, e] of Object.entries(evidence)) { const r = by[id] || []; evidence[id] = { ...e, sold1: r.length, paid: r.length >= 3 ? round3(quantile(r, 0.5)) : null }; }
+  evidenceAt = Date.now();
+}
+
 // Ads with a tag ("any", "adds", "upgrade"...) name examples or want something extra on top, so their
 // numbers look great and mean nothing: only ads asking for exact items are scored.
 export function scoreAd(a, items, premiums) {
@@ -139,9 +173,11 @@ function build(overall) {
     seen.add(key); good.push(s);
   }
   good.sort((a, b) => b.edge - a.edge);
+  const traded = {}; // confirmed trades of the week with this limited in them
+  for (const t of trades.values()) for (const id of new Set([...t.a, ...t.b].map((x) => x[0]))) traded[id] = (traded[id] || 0) + 1;
   const used = new Set(good.flatMap((a) => [...a.give, ...a.get]));
   result = { ...result, v: 1, at: new Date().toISOString(), trades: weekRead ? trades.size : result.trades, overall: overall || result.overall, adsRead: ads.size, ads: good.slice(0, 150),
-    items: Object.values(items).filter((i) => i.value > 0 || used.has(i.id)).map((i) => ({ ...i, p: premiums[i.id] || null })) };
+    items: Object.values(items).filter((i) => i.value > 0 || used.has(i.id)).map((i) => ({ ...i, p: premiums[i.id] || null, tr: traded[i.id] || 0, e: evidence[i.id] || null })) };
 }
 
 export const limitedsTrade = () => result;
@@ -157,22 +193,28 @@ async function save() {
 export async function receiveLimitedsTrade(body) {
   if (!isResult(body)) return { error: "bad data" };
   premiums = Object.fromEntries(body.items.filter((i) => i.p).map((i) => [i.id, i.p]));
-  result = { ...body, from: "PC booster" }; boostedAt = Date.now();
+  // right after the booster starts it has no sales yet: keep the last ones, up to two days
+  const fresh = body.items.some((i) => i.e);
+  if (fresh) { evidence = Object.fromEntries(body.items.filter((i) => i.e).map((i) => [i.id, i.e])); evidenceAt = Date.now(); }
+  else if (Date.now() - evidenceAt < 2 * DAY * 1000) for (const i of body.items) i.e = evidence[i.id] || null;
+  result = { ...body, salesAt: evidenceAt ? new Date(evidenceAt).toISOString() : null, from: "PC booster" }; boostedAt = Date.now();
   await save();
   return { ok: true, trades: body.trades, ads: body.ads.length };
 }
 
 // one reading: items and trades when they're old enough, the ads every time
 let overall = null, busy = false, itemsAt = 0, tradesAt = 0;
-export async function readLimitedsTrade() {
+export async function readLimitedsTrade({ withSales = false } = {}) {
   if (busy) return null;
   busy = true;
   const run = async (what, fn) => { try { await fn(); return true; } catch (e) { console.warn(`Limiteds trade (${what}) failed: ${e.message}`); return false; } };
   try {
     if (Date.now() - itemsAt > ITEMS_MS && await run("items", refreshItems)) itemsAt = Date.now();
     if (!Object.keys(items).length) return null;
+    const first = !weekRead;
     if (Date.now() - tradesAt > TRADES_MS && await run("trades", refreshTrades)) { tradesAt = Date.now(); overall = workOutPremiums(); }
     await run("ads", refreshAds);
+    if (withSales && !first) await run("sales", refreshSales); // not on the first round, so the page fills sooner
     build(overall);
     return weekRead ? result : null;
   } finally { busy = false; }
@@ -185,7 +227,8 @@ export function startLimitedsTrade() {
   };
   (async () => {
     // the last saved answer shows straight after a restart, while the week of trades is read again
-    if (supabaseConfig()) { const s = await readRow("limiteds_trade").catch(() => null); if (s?.v === 1) { premiums = s.premiums || {}; delete s.premiums; result = s; } }
+    if (supabaseConfig()) { const s = await readRow("limiteds_trade").catch(() => null); if (s?.v === 1) { premiums = s.premiums || {}; delete s.premiums; result = s;
+      evidence = Object.fromEntries((s.items || []).filter((i) => i.e).map((i) => [i.id, i.e])); evidenceAt = Date.parse(s.salesAt) || 0; } }
     setTimeout(tick, 90e3).unref(); // leaves the booster time to answer first
   })();
   setInterval(tick, ADS_MS).unref();

@@ -89,6 +89,7 @@
   <div class="tbl"><div class="head"><span>Limited</span><span class="num">Value</span><span class="num">RAP</span><span>Demand</span><span class="num">Extra value</span><span>Signal</span></div><div id="rows" class="tbl" style="padding:0"></div></div>
 
   <p class="foot"><b>How it works:</b> value is RoUtility's (its RAP when it has none). Only confirmed trades of the last 7 days worth 10,000 or more count; trades where one side is under 60% of the other are left out, since Robux or money was probably added outside. The middle half of trades is shown in brackets. Limiteds under 12,000 or with fewer than 8 such trades have no figure, and ideas then use the usual +5%.<br>
+    <b>Proof</b> counts copies sold on Roblox and confirmed trades of the last 7 days, plus what buyers paid over the last 24 hours (read by the PC booster).<br>
     <b>$ values</b> are RoUtility's market prices, or the cheapest listing on LimitedsMarket or Adurite when that's lower; ≈ means a guess from the RAP. What you get when selling is less, after fees.<br>
     <b>Before you accept:</b> values can move the same day, and nobody has to accept your offer. Check the item is the real limited and not projected, and never trade outside Roblox's own trade window.</p>
 </div>
@@ -106,6 +107,17 @@ let data = null, I = {}, own = [];
 try { own = JSON.parse(localStorage.getItem("limitedsOwned") || "[]").filter((x) => typeof x === "string"); } catch { /* private mode */ }
 const saveOwn = () => { try { localStorage.setItem("limitedsOwned", JSON.stringify(own)); } catch { /* private mode */ } };
 
+// proof from RoUtility: confirmed trades + copies sold on Roblox this week
+function proof(i) {
+  if (!i.e) return null;
+  const { sold7, paid, rap7 } = i.e, moves = sold7 + (i.tr || 0);
+  // expensive limiteds change hands less often
+  const need = i.value >= 200000 ? 10 : i.value >= 50000 ? 25 : 60;
+  const level = (paid && paid < 0.93) || rap7 < -0.07 ? "down" : moves >= need && sold7 >= 3 ? "strong" : moves >= need / 3 ? "ok" : "weak";
+  return { level, text: `${num(sold7)} sold and ${num(i.tr || 0)} trades in 7 days${paid ? `, buyers pay ${Math.round(paid * 100)}% of RAP` : ""}${rap7 != null && Math.abs(rap7) >= 0.02 ? `, RAP ${pct(rap7)}` : ""}` };
+}
+const proofLine = (i) => { const p = proof(i); return p ? `<div class="how">${{ strong: "✅ Proven", ok: "🟡 Some proof", weak: "⚠️ Little proof", down: "🔻 Price falling" }[p.level]}: ${p.text}</div>` : ""; };
+const proofScore = (i) => ({ strong: 0.015, ok: 0, weak: -0.04, down: -0.06 }[proof(i)?.level] ?? 0);
 function signal(i) {
   if (!i.p) return null;
   if (i.trend === "Lowering") return i.p.mid >= 1.03 ? { k: "give", t: "Give", why: "losing value" } : { k: "", t: "Avoid", why: "losing value" };
@@ -140,7 +152,7 @@ function options(x) {
   const add = (list, v, cash, top) => {
     const r = v / w, d = cash / c; if (r > top || r < 0.88 || d < 1.03) return; // under 3% is mostly rounding
     // limiteds people overpay for are harder to get at their plain value; small bonus for rising limiteds; a worse demand than what you give costs points
-    const extra = list.reduce((n, i) => n + (i.trend === "Raising" ? 0.015 : 0) - Math.max(0, rank(x) - rank(i)) * 0.01 - Math.max(0, (i.p?.mid ?? 1.05) - 1.05) * 0.5, 0) / list.length;
+    const extra = list.reduce((n, i) => n + (i.trend === "Raising" ? 0.015 : 0) - Math.max(0, rank(x) - rank(i)) * 0.01 - Math.max(0, (i.p?.mid ?? 1.05) - 1.05) * 0.5 + proofScore(i), 0) / list.length;
     out.push({ list, v, r, d, score: d + extra - (list.length - 1) * 0.005 });
   };
   const top = aim + 0.01, $s = pool.map(usdOf);
@@ -157,7 +169,7 @@ function options(x) {
 const whyTrade = (x, o) => o.list.length === 1 ? `${pct(o.r - 1)} Robux value for you${o.r < 0.995 ? ": the other side gains value, so it's easier to get accepted" : ": about even, like most one-for-one trades"}.`
   : `${pct(o.r - 1)} Robux value for you. ${x.p ? `People really gave ${pct(x.p.mid - 1)} for ${esc(x.name)} (middle of ${x.p.n} trades).` : `No figure for ${esc(x.name)}: the most asked is the usual +5%.`}`;
 const tradeCard = (x, o) => `<div class="deal"><div class="top2"><b>${o.list.length === 1 ? "One for one" : "One for several"}</b><span class="edge up">${pct(o.d - 1)} $</span></div>
-    <div class="sides">${side("You give", [x], worth(x))}${side("Ask for", o.list, o.v)}</div><div class="why">${whyTrade(x, o)}</div></div>`;
+    <div class="sides">${side("You give", [x], worth(x))}${side("Ask for", o.list, o.v)}</div><div class="why">${whyTrade(x, o)}</div>${[...new Set(o.list)].map((i) => { const p = proofLine(i); return p ? `<div><b style="font-size:12px">${esc(i.name)}</b>${p}</div>` : ""; }).join("")}</div>`;
 function renderUps() {
   const [lo, hi] = ($("uSize").value || "4000-1e12").split("-").map(Number), kind = $("uKind").value, all = [];
   for (const x of data.items) {
@@ -200,12 +212,12 @@ function renderRoutes() {
 function renderBuys() {
   const seen = new Set(), one = sale.filter((x) => strong(x.i) && !seen.has(x.i.id) && seen.add(x.i.id)), all = one.map(perK).sort((a, b) => a - b), usual = all[Math.floor(all.length / 2)];
   const [lo, hi] = ($("bSize").value || "0-1e12").split("-").map(Number);
-  $("buys").innerHTML = one.filter((x) => x.i.value >= lo && x.i.value < hi).sort((a, b) => perK(a) - perK(b)).slice(0, 40).map((x) => { const c = perK(x), d = 1 - c / usual, up = x.i.trend === "Raising";
-    const g = x.i.trend === "Lowering" ? ["", "Careful", "losing value"] : d >= 0.08 || (up && d >= 0) ? ["give", "High", up ? "rising and well priced" : `${Math.round(d * 100)}% under the usual $`] : d >= -0.05 ? ["get", "Good", "around the usual $"] : ["", "Low", `${Math.round(-d * 100)}% over the usual $`];
+  $("buys").innerHTML = one.filter((x) => x.i.value >= lo && x.i.value < hi).sort((a, b) => perK(a) - perK(b)).slice(0, 40).map((x) => { const c = perK(x), d = 1 - c / usual, lvl = proof(x.i)?.level, up = x.i.trend === "Raising";
+    const g = x.i.trend === "Lowering" ? ["", "Careful", "losing value"] : lvl === "down" ? ["", "Careful", "price falling"] : lvl === "weak" ? ["", "Careful", "few sales"] : d >= 0.08 || (up && d >= 0) ? ["give", "High", up ? "rising and well priced" : `${Math.round(d * 100)}% under the usual $`] : d >= -0.05 ? ["get", "Good", "around the usual $"] : ["", "Low", `${Math.round(-d * 100)}% over the usual $`];
     return `<div class="row"><div class="item"><img src="${esc(x.i.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="name">${esc(x.i.name)}</span></div>
     <div class="num tabular" data-label="Price">${usd(x.l.usd)}</div><div class="num tabular" data-label="Value">${num(x.i.value)}</div><div>${badge(x.i)}</div>
     <div class="num" data-label="$ per 1K traded"><span class="mid">$${c.toFixed(2)}</span><div class="how">${x.i.p ? `trades at ${pct(x.i.p.mid - 1)}` : "extra value unknown"}</div></div>
-    <div><span class="sig ${g[0]}">${g[1]}</span><div class="how">${g[2]}</div></div><a class="buy" href="${esc(x.l.url)}" target="_blank" rel="noopener" title="Buy on ${esc(x.l.market)}">Buy</a></div>`; }).join("") || `<div class="empty">None for sale right now.</div>`;
+    <div><span class="sig ${g[0]}">${g[1]}</span><div class="how">${g[2]}</div></div><a class="buy" href="${esc(x.l.url)}" target="_blank" rel="noopener" title="Buy on ${esc(x.l.market)}">Buy</a>${x.i.e ? `<div class="wide">${proofLine(x.i)}</div>` : ""}</div>`; }).join("") || `<div class="empty">None for sale right now.</div>`;
 }
 
 // ---- ideas for the owned items ----
@@ -276,7 +288,7 @@ function renderTable() {
     <div class="num tabular" data-label="Value">${num(i.value)}</div><div class="num tabular dim" data-label="RAP">${num(i.rap)}</div><div>${badge(i)}</div>
     <div class="num" data-label="Extra value"><span class="mid ${i.p.mid > 1.005 ? "up" : i.p.mid < 0.995 ? "down" : ""}">${pct(i.p.mid - 1)}</span><div class="how">(${pct(i.p.lo - 1)} to ${pct(i.p.hi - 1)}) · ${i.p.n} trades</div></div>
     <div><span class="sig ${s.k}">${s.t}</span><div class="how">${s.why}</div></div>
-    <div class="how wide">${i.p.ex.slice(0, 2).map((x) => `${ago(x.ts)}: ${esc(x.got.join(" + "))} <b>${pct(x.r - 1)}</b>`).join("<br>")}</div></div>`; }).join("") || `<div class="empty">Nothing matches.</div>`;
+    <div class="how wide">${proofLine(i)}${i.p.ex.slice(0, 2).map((x) => `${ago(x.ts)}: ${esc(x.got.join(" + "))} <b>${pct(x.r - 1)}</b>`).join("<br>")}</div></div>`; }).join("") || `<div class="empty">Nothing matches.</div>`;
 }
 function render() { renderUps(); renderRoutes(); renderBuys(); renderOwn(); renderAds(); renderTable(); }
 

@@ -87,11 +87,11 @@ async function runRoutility() {
   rouRunning = true; rouAt = Date.now();
   try {
     const { readLimitedsTrade } = await import("./limiteds-trade.mjs");
-    const r = await readLimitedsTrade();
+    const r = await readLimitedsTrade({ withSales: true });
     if (r) {
       const out = await api("/api/booster/routility", r);
       if (out?.error) throw new Error(out.error);
-      if (rouSent++ % 12 === 0) console.log(`\n${new Date().toLocaleTimeString()}  RoUtility: ${r.trades} confirmed trades, ${r.adsRead} ads read, ${r.ads.length} good ones sent.`);
+      if (rouSent++ % 12 === 0) console.log(`\n${new Date().toLocaleTimeString()}  RoUtility: ${r.trades} confirmed trades, ${r.adsRead} ads read, ${r.ads.length} good ones sent, sales known for ${r.items.filter((i) => i.e).length} limiteds.`);
     }
     rouFails = 0;
   } catch (e) { if (++rouFails <= 3 || rouFails % 20 === 0) console.log(`\nRoUtility failed: ${e.message}`); }
