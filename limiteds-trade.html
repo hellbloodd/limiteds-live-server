@@ -36,6 +36,7 @@
   .tbl { --cols:minmax(150px,2fr) 72px 72px 96px 112px minmax(120px,1.2fr); }
   .tbl .row .wide { grid-column:1 / -1; border-top:1px solid var(--border); padding-top:6px; }
   .tbl .row { animation:none; font-size:13px; } .how { font-size:11px; color:var(--muted); line-height:1.45; }
+  .buys, .buys .tbl { --cols:minmax(120px,2fr) 66px 70px 82px 96px minmax(90px,1.1fr) 64px; }
   .mid { font:800 15px "JetBrains Mono", monospace; }
   .foot { color:var(--muted); font-size:12px; margin:18px 0 50px; line-height:1.6; }
   @media (max-width:820px) { .tbl .row { grid-template-columns:1fr 1fr; } }
@@ -52,6 +53,16 @@
   </div></section>
   <div class="seg modes"><a href="/limiteds">💵 Buy with $</a><a href="/limiteds-trade" class="on">🔁 Trade</a></div>
   <div class="dim" id="state" style="font-size:12px">Loading…</div>
+
+  <h2>Buy with $, then trade up</h2>
+  <p class="sub">Small in-demand limiteds cost less $ per value than big ones. Each card is a set of real listings to buy, worth what people usually give for the bigger limited. <b>Not guaranteed</b>: someone still has to accept, and $ prices are asking prices.</p>
+  <div class="ctl"><label>Max budget $ <input id="budget" type="number" min="0" step="10" placeholder="any"></label></div>
+  <div class="deals" id="routes"></div>
+
+  <h2>Best limiteds to buy for trading</h2>
+  <p class="sub">In-demand limiteds for sale, by how much trade value each $ gets you (value plus the extra people really give for it, when known).</p>
+  <div class="ctl"><select id="bSize" aria-label="Value"><option value="">Any value</option><option value="0-10000">Under 10K</option><option value="10000-50000">10K to 50K</option><option value="50000-200000">50K to 200K</option><option value="200000-1e12">200K and more</option></select></div>
+  <div class="tbl buys"><div class="head"><span>Limited</span><span class="num">Price</span><span class="num">Value</span><span>Demand</span><span class="num">$ per 1K traded</span><span>Potential</span><span></span></div><div id="buys" class="tbl" style="padding:0"></div></div>
 
   <h2>My items</h2>
   <p class="sub">Add the limiteds you own to get trades worth sending. Saved in this browser only.</p>
@@ -99,6 +110,54 @@ const badge = (i) => `<span class="badge ${strong(i) || i.demand === "Demand Rar
 const card = (i) => `<div class="it"><img src="${esc(i.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div><b title="${esc(i.name)}">${esc(i.name)}</b><small>${num(worth(i))}${i.value ? "" : " RAP"}</small> ${badge(i)}</div></div>`;
 const robux = (n, net) => n ? `<div class="it"><div><b>${num(n)} Robux</b><small>${net ? "you keep 70%" : "added by you"}</small></div></div>` : "";
 const side = (title, list, sum, extra = "") => `<div class="tside"><h4>${title}</h4>${list.map(card).join("")}${extra}<div class="sum">${num(sum)}</div></div>`;
+
+// ---- $ listings compared with trades ----
+let sale = []; // [{ i, l }] normal listings of valued limiteds, cheapest first
+const usd = (n) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: n < 1000 ? 2 : 0, maximumFractionDigits: n < 1000 ? 2 : 0 });
+const perK = (x) => x.l.usd / (x.i.value * (x.i.p?.mid ?? 1)) * 1000; // no figure = no extra counted
+function setSale(list) {
+  sale = (list || []).map((l) => ({ l, i: I[String(l.assetId)] })).filter((x) => x.i?.value > 0 && x.l.usd > 0 && !x.i.projected && !x.l.projected && /^https:/.test(x.l.url)).sort((a, b) => a.l.usd - b.l.usd);
+}
+// cheapest set of 2 to 4 listings that is worth what people really give for a bigger limited
+function routes() {
+  const cheapest = new Map(); for (const x of sale) if (!cheapest.has(x.i.id)) cheapest.set(x.i.id, x);
+  // one overpriced listing would make any set look cheap: compare with the usual $ of limiteds that size too
+  const market = [...cheapest.values()].filter((x) => rank(x.i) >= 3);
+  const usualUsd = (i) => { const k = market.filter((x) => x.i.id !== i.id && x.i.value > i.value / 2 && x.i.value < i.value * 2).map((x) => x.l.usd / x.i.value).sort((a, b) => a - b); return k.length >= 5 ? k[Math.floor(k.length / 2)] * i.value : Infinity; };
+  const seller = sale.filter((x) => strong(x.i) && x.i.trend !== "Lowering"), out = [], budget = Number($("budget").value) || Infinity;
+  for (const t of cheapest.values()) {
+    if (!t.i.p || rank(t.i) < 3 || t.i.trend === "Lowering") continue;
+    const need = t.i.value * Math.max(1, t.i.p.mid), copies = {}, ref = Math.min(t.l.usd, usualUsd(t.i));
+    const pool = seller.filter((x) => x.i.id !== t.i.id && x.i.value < t.i.value * 0.85 && x.i.value > t.i.value * 0.04 && (copies[x.i.id] = (copies[x.i.id] || 0) + 1) <= 2)
+      .sort((a, b) => a.l.usd / a.i.value - b.l.usd / b.i.value).slice(0, 24);
+    let best = null;
+    const go = (from, set, val, cost) => {
+      if (cost >= (best?.cost ?? ref) || val > need * 1.06) return;
+      if (set.length >= 2 && val >= need) { best = { set: [...set], val, cost }; return; }
+      if (set.length < 4) for (let k = from; k < pool.length; k++) { set.push(pool[k]); go(k + 1, set, val + pool[k].i.value, cost + pool[k].l.usd); set.pop(); }
+    };
+    go(0, [], 0, 0);
+    if (best && best.cost <= budget && best.cost < ref * 0.97) out.push({ t, ...best, ref, save: 1 - best.cost / ref });
+  }
+  return out.sort((a, b) => b.save + rank(b.t.i) * 0.03 - a.save - rank(a.t.i) * 0.03);
+}
+function renderRoutes() {
+  const buy = (x) => `${card(x.i)}<a class="how" style="display:block;margin:-3px 0 8px 41px" href="${esc(x.l.url)}" target="_blank" rel="noopener">${usd(x.l.usd)} on ${esc(x.l.market)}</a>`;
+  $("routes").innerHTML = routes().slice(0, 12).map((d) => `<div class="deal"><div class="top2"><b>Buy for ${usd(d.cost)}</b><span class="edge up">${pct(-d.save)} $</span></div>
+    <div class="sides"><div class="tside"><h4>Buy these</h4>${d.set.map(buy).join("")}<div class="sum">${num(d.val)}</div></div><div class="tside"><h4>Trade for</h4>${card(d.t.i)}<div class="sum">${num(d.t.i.value)}</div></div></div>
+    <div class="why">Cheapest ${esc(d.t.i.name)} for sale: <a href="${esc(d.t.l.url)}" target="_blank" rel="noopener">${usd(d.t.l.usd)}</a>${d.ref < d.t.l.usd ? `, but limiteds this size usually cost about ${usd(d.ref)}, so that's what the % uses` : ""}. You'd offer ${pct(d.val / d.t.i.value - 1)}; people usually give ${pct(d.t.i.p.mid - 1)} (${d.t.i.p.n} trades).</div></div>`).join("")
+    || `<div class="empty">${sale.length ? "Nothing cheaper than buying directly right now." : "$ listings aren't available right now."}</div>`;
+}
+function renderBuys() {
+  const seen = new Set(), one = sale.filter((x) => strong(x.i) && !seen.has(x.i.id) && seen.add(x.i.id)), all = one.map(perK).sort((a, b) => a - b), usual = all[Math.floor(all.length / 2)];
+  const [lo, hi] = ($("bSize").value || "0-1e12").split("-").map(Number);
+  $("buys").innerHTML = one.filter((x) => x.i.value >= lo && x.i.value < hi).sort((a, b) => perK(a) - perK(b)).slice(0, 40).map((x) => { const c = perK(x), d = 1 - c / usual, up = x.i.trend === "Raising";
+    const g = x.i.trend === "Lowering" ? ["", "Careful", "losing value"] : d >= 0.08 || (up && d >= 0) ? ["give", "High", up ? "rising and well priced" : `${Math.round(d * 100)}% under the usual $`] : d >= -0.05 ? ["get", "Good", "around the usual $"] : ["", "Low", `${Math.round(-d * 100)}% over the usual $`];
+    return `<div class="row"><div class="item"><img src="${esc(x.i.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="name">${esc(x.i.name)}</span></div>
+    <div class="num tabular" data-label="Price">${usd(x.l.usd)}</div><div class="num tabular" data-label="Value">${num(x.i.value)}</div><div>${badge(x.i)}</div>
+    <div class="num" data-label="$ per 1K traded"><span class="mid">$${c.toFixed(2)}</span><div class="how">${x.i.p ? `trades at ${pct(x.i.p.mid - 1)}` : "extra value unknown"}</div></div>
+    <div><span class="sig ${g[0]}">${g[1]}</span><div class="how">${g[2]}</div></div><a class="buy" href="${esc(x.l.url)}" target="_blank" rel="noopener" title="Buy on ${esc(x.l.market)}">Buy</a></div>`; }).join("") || `<div class="empty">None for sale right now.</div>`;
+}
 
 // ---- ideas for the owned items ----
 function ideas() {
@@ -162,7 +221,7 @@ function renderTable() {
     <div><span class="sig ${s.k}">${s.t}</span><div class="how">${s.why}</div></div>
     <div class="how wide">${i.p.ex.slice(0, 2).map((x) => `${ago(x.ts)}: ${esc(x.got.join(" + "))} <b>${pct(x.r - 1)}</b>`).join("<br>")}</div></div>`; }).join("") || `<div class="empty">Nothing matches.</div>`;
 }
-function render() { renderOwn(); renderAds(); renderTable(); }
+function render() { renderRoutes(); renderBuys(); renderOwn(); renderAds(); renderTable(); }
 
 // ---- item picker ----
 let found = [];
@@ -177,13 +236,14 @@ $("own").addEventListener("keydown", (e) => { if (e.key === "Enter" && found[0])
 $("sug").addEventListener("click", (e) => { const d = e.target.closest("[data-add]"); if (d) add(d.dataset.add); });
 $("chips").addEventListener("click", (e) => { const b = e.target.closest("[data-rm]"); if (b && data) { own.splice(Number(b.dataset.rm), 1); saveOwn(); renderOwn(); renderAds(); } });
 for (const id of ["adOwn", "adStrong"]) $(id).addEventListener("change", () => data && renderAds());
+$("budget").addEventListener("input", () => data && renderRoutes()); $("bSize").addEventListener("input", () => data && renderBuys());
 for (const id of ["q", "dem", "sort"]) $(id).addEventListener("input", () => data && renderTable());
 
 async function load() {
   try {
-    const j = await fetch("/api/limiteds-trade").then((r) => r.json());
+    const [j, m] = await Promise.all([fetch("/api/limiteds-trade").then((r) => r.json()), fetch("/api/limitedsmarket").then((r) => r.json()).catch(() => null)]);
     if (!j.items?.length) { $("state").textContent = "The first read of this week's trades takes about 2 minutes after a restart…"; setTimeout(load, 20000); return; }
-    data = j; I = Object.fromEntries(j.items.map((i) => [i.id, i]));
+    data = j; I = Object.fromEntries(j.items.map((i) => [i.id, i])); setSale(m?.limiteds);
     $("state").textContent = `${num(j.trades)} confirmed trades from the last 7 days · ${num(j.adsRead || 0)} live ads checked · updated ${ago(Date.parse(j.at) / 1000)}${j.overall ? ` · one limited for several smaller ones usually gets ${pct(j.overall.mid - 1)}` : ""}`;
     render();
   } catch (e) { $("state").textContent = `Couldn't load trades: ${e.message}`; }
