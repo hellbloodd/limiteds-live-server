@@ -113,7 +113,7 @@ async function runCurves() {
     const out = await api("/api/booster/curves", r);
     if (out?.error) throw new Error(`${out.error} (${r.items.length} limiteds)`);
     curvesFails = 0; console.log(`\n${new Date().toLocaleTimeString()}  Limiteds analysis: ${r.items.length} limiteds sent, ${r.items.filter((i) => i.tag === "good").length} promising.`);
-  } catch (e) { if (++curvesFails <= 3 || curvesFails % 12 === 0) console.log(`\nLimiteds analysis failed: ${e.message}`); }
+  } catch (e) { curvesAt = Date.now() - CURVES_MS + 5 * 60 * 1000; if (++curvesFails <= 3 || curvesFails % 12 === 0) console.log(`\nLimiteds analysis failed: ${e.message}`); }
   finally { curvesRunning = false; }
 }
 
@@ -151,11 +151,12 @@ async function api(path, body) {
 }
 
 console.log(`Agony Values booster - helping ${SITE} (${PARALLEL} at a time). Leave this window open; close it to stop.`);
-for (;;) {
-  let work;
-  try { work = await api(`/api/booster/work?max=${PARALLEL * 6}`); }
-  catch (e) { console.log(`Can't reach the site (${e.message}) - retrying in 15 s.`); await sleep(15000); continue; }
-  if (work.full && !fullRunning) runFull();
+// Everything that isn't an item check runs on its own clock: when Eldorado limits this PC, a round of
+// checks can take many minutes, and the limiteds and marketplace jobs must not wait for it.
+let lastWork = null; // the site's last answer: switches and requests
+setInterval(() => {
+  const work = lastWork; if (!work) return;
+  if (work.full && !fullRunning) { work.full = false; runFull(); }
   if (!rouRunning && Date.now() - rouAt >= ROU_MS) runRoutility();
   if (!curvesRunning && Date.now() - curvesAt >= CURVES_MS) runCurves();
   if (!aduRunning && (Date.now() - aduLimAt >= ADU_LIM_MS || Date.now() - aduItemsAt >= ADU_ITEMS_MS)) runAdurite();
@@ -164,7 +165,13 @@ for (;;) {
     if (!scanOffSaid) console.log("\nGameBoost / Itemku item scan is switched off on the site (Status page) - currency prices are still read."); scanOffSaid = true;
     if (!marketsRunning && Date.now() - currencyAt > MARKETS_EVERY_MS) { marketsRunning = true; runCurrency().catch((e) => console.log(`  currency failed: ${e.message}`)).finally(() => { marketsRunning = false; }); }
   }
-  else if (!marketsRunning && (work.scanMarkets || Date.now() - marketsAt > MARKETS_EVERY_MS)) { scanOffSaid = false; runMarkets(); } // scanMarkets: "Refresh now" on the site
+  else if (!marketsRunning && (work.scanMarkets || Date.now() - marketsAt > MARKETS_EVERY_MS)) { scanOffSaid = false; work.scanMarkets = false; runMarkets(); } // scanMarkets: "Refresh now" on the site
+}, 5000);
+for (;;) {
+  let work;
+  try { work = await api(`/api/booster/work?max=${PARALLEL * 6}`); }
+  catch (e) { console.log(`Can't reach the site (${e.message}) - retrying in 15 s.`); await sleep(15000); continue; }
+  lastWork = work;
   if (!work.items?.length) { await sleep(3000); continue; }
 
   const queue = [...work.items], results = [];
