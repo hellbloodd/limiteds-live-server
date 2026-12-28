@@ -98,6 +98,25 @@ async function runRoutility() {
   finally { rouRunning = false; }
 }
 
+// Limiteds analysis page: the price curve of every valued limited. What was read is kept in a file next to
+// the booster, so a restart doesn't read it all again. In-demand limiteds every 6 hours, the others daily.
+const CURVES_MS = 60 * 60 * 1000, CURVES_FILE = new URL("./limited-curves-cache.json", import.meta.url);
+let curvesRunning = false, curvesAt = Date.now() - CURVES_MS + 3 * 60 * 1000, curvesFails = 0; // first run ~3 min after start
+async function runCurves() {
+  curvesRunning = true; curvesAt = Date.now();
+  try {
+    const { readFile, writeFile, rename } = await import("node:fs/promises");
+    const { readCurves } = await import("./limited-curves.mjs"), { routility } = await import("./limiteds-trade.mjs");
+    const saved = await readFile(CURVES_FILE, "utf8").then(JSON.parse).catch(() => ({}));
+    const tmp = new URL("./limited-curves-cache.tmp", import.meta.url);
+    const r = await readCurves(routility, saved, { log: (m) => console.log(`\n${new Date().toLocaleTimeString()}  Limiteds analysis: ${m}`), save: async (s) => { await writeFile(tmp, JSON.stringify(s)); await rename(tmp, CURVES_FILE); } });
+    const out = await api("/api/booster/curves", r);
+    if (out?.error) throw new Error(`${out.error} (${r.items.length} limiteds)`);
+    curvesFails = 0; console.log(`\n${new Date().toLocaleTimeString()}  Limiteds analysis: ${r.items.length} limiteds sent, ${r.items.filter((i) => i.tag === "good").length} promising.`);
+  } catch (e) { if (++curvesFails <= 3 || curvesFails % 12 === 0) console.log(`\nLimiteds analysis failed: ${e.message}`); }
+  finally { curvesRunning = false; }
+}
+
 async function runFull() {
   fullRunning = true;
   try {
@@ -138,6 +157,7 @@ for (;;) {
   catch (e) { console.log(`Can't reach the site (${e.message}) - retrying in 15 s.`); await sleep(15000); continue; }
   if (work.full && !fullRunning) runFull();
   if (!rouRunning && Date.now() - rouAt >= ROU_MS) runRoutility();
+  if (!curvesRunning && Date.now() - curvesAt >= CURVES_MS) runCurves();
   if (!aduRunning && (Date.now() - aduLimAt >= ADU_LIM_MS || Date.now() - aduItemsAt >= ADU_ITEMS_MS)) runAdurite();
   // browserScan: the on/off switch on the site's Status page (off = no Chrome pages at all)
   if (work.browserScan === false) {

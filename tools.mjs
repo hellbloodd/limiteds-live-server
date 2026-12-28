@@ -256,7 +256,7 @@ export function startPortfolioSnapshots(port) {
 
 // ---------- routes ----------
 export async function handleToolsRequest(url, req, res, sendJson, port) {
-  const page = { "/watch": "watch.html", "/profits": "profits.html", "/portfolio": "portfolio.html", "/trade": "trade.html", "/favourites": "favourites.html", "/seasons": "seasons.html", "/compare": "compare.html", "/status": "status.html", "/calendar": "calendar.html", "/limiteds": "limiteds.html", "/limiteds-trade": "limiteds-trade.html" }[url.pathname.replace(/\/$/, "")];
+  const page = { "/watch": "watch.html", "/profits": "profits.html", "/portfolio": "portfolio.html", "/trade": "trade.html", "/favourites": "favourites.html", "/seasons": "seasons.html", "/compare": "compare.html", "/status": "status.html", "/calendar": "calendar.html", "/limiteds": "limiteds.html", "/limiteds-trade": "limiteds-trade.html", "/limited-curves": "limited-curves.html" }[url.pathname.replace(/\/$/, "")];
   if (page) {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     res.end(await readFile(join(HERE, page), "utf8"));
